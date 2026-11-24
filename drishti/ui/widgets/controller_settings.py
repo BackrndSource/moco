@@ -1,5 +1,6 @@
 """User interface for discovering and configuring input controllers."""
 
+import json
 import re
 import unicodedata
 from pathlib import Path
@@ -367,25 +368,33 @@ class ControllerSettingsWidget(QWidget):
         return group
 
     @staticmethod
-    def _normalize_key_binding(binding: str) -> str:
-        sequence = QKeySequence(binding, QKeySequence.PortableText)
-        if not 1 <= sequence.count() <= 4 or any(
-            sequence[index] & int(Qt.SHIFT | Qt.CTRL | Qt.ALT | Qt.META)
-            for index in range(sequence.count())
-        ):
-            return ""
-        return sequence.toString(QKeySequence.PortableText)
+    def _parse_key_binding(binding: str) -> tuple[str, ...]:
+        try:
+            keys = json.loads(binding)
+        except json.JSONDecodeError:
+            return ()
+        if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+            return ()
+
+        normalized = []
+        for key in keys:
+            sequence = QKeySequence(key, QKeySequence.PortableText)
+            if sequence.count() != 1:
+                return ()
+            portable_key = sequence.toString(QKeySequence.PortableText)
+            if portable_key and portable_key not in normalized:
+                normalized.append(portable_key)
+            if len(normalized) > 4:
+                return ()
+        return tuple(normalized)
+
+    @classmethod
+    def _normalize_key_binding(cls, binding: str) -> str:
+        return " / ".join(cls._parse_key_binding(binding))
 
     @classmethod
     def _key_binding_keys(cls, binding: str) -> list[str]:
-        normalized = cls._normalize_key_binding(binding)
-        if not normalized:
-            return []
-        sequence = QKeySequence(normalized, QKeySequence.PortableText)
-        return [
-            QKeySequence(sequence[index]).toString(QKeySequence.PortableText)
-            for index in range(sequence.count())
-        ]
+        return list(cls._parse_key_binding(binding))
 
     def _start_action_capture(self, editor: ActionBindingCaptureEdit):
         if self._active_action_editor is editor:
@@ -415,7 +424,7 @@ class ControllerSettingsWidget(QWidget):
             )
         else:
             self._set_capture_status(
-                "Esperando teclas para registrarlas. Pulsa una o m\u00e1s, una por una."
+                "Pulsa una o más teclas alternativas; todas ejecutarán la misma acción."
             )
 
     def _begin_action_capture(
@@ -441,13 +450,13 @@ class ControllerSettingsWidget(QWidget):
         editor.setPlaceholderText(
             "Pulsa controles de cruceta o botones; puedes a\u00f1adir varios..."
             if joystick_capture
-            else "Esperando que pulses una tecla..."
+            else "Pulsa una o m\u00e1s teclas alternativas..."
         )
         editor.setStyleSheet("border: 2px solid #4CAF50; padding: 6px;")
         editor.setToolTip(
             "Capturando controles. Pulsa varios y confirma para guardarlos."
             if joystick_capture
-            else "Capturando teclas sucesivas; pulsa confirmar para guardar."
+            else "Cada tecla capturada ejecutará esta acción; pulsa confirmar para guardar."
         )
 
         buttons = self._action_capture_buttons[action]
@@ -464,15 +473,15 @@ class ControllerSettingsWidget(QWidget):
         ):
             return
         if key in self._keyboard_capture_candidate:
-            editor.setToolTip(f"{key} ya está en esta secuencia; se omite.")
+            editor.setToolTip(f"{key} ya está añadida; se omite.")
             self._set_capture_status(
-                f"{key} ya está en esta secuencia; se omite.", error=True
+                f"{key} ya está añadida; se omite.", error=True
             )
             return
         if len(self._keyboard_capture_candidate) >= 4:
-            editor.setToolTip("La secuencia admite hasta cuatro teclas.")
+            editor.setToolTip("Puedes asignar hasta cuatro teclas alternativas.")
             self._set_capture_status(
-                "La secuencia admite hasta cuatro teclas.", error=True
+                "Puedes asignar hasta cuatro teclas alternativas.", error=True
             )
             return
         bindings = self.controller_manager.keyboard_bindings
@@ -494,10 +503,10 @@ class ControllerSettingsWidget(QWidget):
             self._set_capture_status(message, error=True)
             return
         self._keyboard_capture_candidate.append(key)
-        editor.setText(", ".join(self._keyboard_capture_candidate))
-        editor.setToolTip("Capturando teclas sucesivas; Esc cancela.")
+        editor.setText(" / ".join(self._keyboard_capture_candidate))
+        editor.setToolTip("Capturando teclas alternativas; Esc cancela.")
         self._set_capture_status(
-            f"Tecla {key} registrada. Puedes pulsar otra o confirmar."
+            f"Tecla {key} añadida. Puedes agregar otra alternativa o confirmar."
         )
 
     def _show_key_capture_message(self, editor: ActionBindingCaptureEdit, message: str):
@@ -547,7 +556,8 @@ class ControllerSettingsWidget(QWidget):
         elif capture_type is ControllerType.KEYBOARD:
             if commit and self._keyboard_capture_candidate:
                 self.controller_manager.set_keyboard_binding(
-                    action, ", ".join(self._keyboard_capture_candidate)
+                    action,
+                    json.dumps(self._keyboard_capture_candidate, ensure_ascii=False),
                 )
             else:
                 editor.setText(self._capture_original)
@@ -589,7 +599,7 @@ class ControllerSettingsWidget(QWidget):
                 controller.id, action, None
             )
         elif isinstance(controller, KeyboardController):
-            self.controller_manager.set_keyboard_binding(action, "")
+            self.controller_manager.set_keyboard_binding(action, "[]")
         self._action_editors[action].clear()
 
     def _set_capture_status(self, message: str, error: bool = False):

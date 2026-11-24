@@ -71,7 +71,7 @@ class MiioDiscoveryWidget(QWidget):
         controls_layout.addWidget(self.auto_scan_checkbox)
         self.interval_spinbox = QSpinBox()
         self.interval_spinbox.setRange(1, 3600)
-        self.interval_spinbox.setValue(5)
+        self.interval_spinbox.setValue(1)
         self.interval_spinbox.setSuffix(" s")
         self.interval_spinbox.setToolTip("Intervalo entre 1 y 3600 segundos")
         self.interval_spinbox.valueChanged.connect(self._update_scan_interval)

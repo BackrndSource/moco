@@ -20,11 +20,14 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QSpinBox,
     QScrollArea,
+    QSizePolicy,
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer
 
 from .collapsible_group import CollapsibleGroup
 from .compact_actuator import CompactActuatorRow
+from .value_slider import ValueSlider
+from .velocity_joystick import VelocityJoystick
 
 
 class LidarControl(QWidget):
@@ -34,13 +37,8 @@ class LidarControl(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.packet_count = 0
         self.enabled = False
         self._setup_ui()
-
-        self.timeout_timer = QTimer(self)
-        self.timeout_timer.timeout.connect(self._on_timeout)
-        self.timeout_timer.setSingleShot(True)
 
     def _setup_ui(self):
         layout = QHBoxLayout(self)
@@ -57,15 +55,6 @@ class LidarControl(QWidget):
         self.toggle_btn.clicked.connect(self._on_toggle)
         self._update_toggle_style()
         layout.addWidget(self.toggle_btn)
-
-        self.status_dot = QLabel()
-        self.status_dot.setFixedSize(10, 10)
-        self.status_dot.setStyleSheet("background-color: #666; border-radius: 5px;")
-        layout.addWidget(self.status_dot)
-
-        self.status_label = QLabel("--")
-        self.status_label.setStyleSheet("color: #777; font-size: 9px;")
-        layout.addWidget(self.status_label)
 
         layout.addStretch()
 
@@ -89,266 +78,8 @@ class LidarControl(QWidget):
         self.toggle_btn.setChecked(enabled)
         self._update_toggle_style()
 
-    def update_status(self, scan_received: bool):
-        if scan_received:
-            self.packet_count += 1
-            self.status_label.setText(f"{self.packet_count}")
-            self.status_label.setStyleSheet("color: #4CAF50; font-size: 9px;")
-            self.status_dot.setStyleSheet(
-                "background-color: #4CAF50; border-radius: 5px;"
-            )
-            self.timeout_timer.start(2000)
-
     def _on_timeout(self):
-        self.status_label.setText("--")
-        self.status_label.setStyleSheet("color: #777; font-size: 9px;")
         self.status_dot.setStyleSheet("background-color: #555; border-radius: 5px;")
-
-
-class CliffIRControl(QWidget):
-    """Cliff IR sensor control."""
-
-    command_requested = pyqtSignal(dict)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.enabled = False
-        self._setup_ui()
-
-    def _setup_ui(self):
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-
-        title = QLabel("Cliff IR")
-        title.setStyleSheet("color: #aaa;")
-        layout.addWidget(title)
-
-        self.toggle_btn = QPushButton("OFF")
-        self.toggle_btn.setCheckable(True)
-        self.toggle_btn.setFixedWidth(45)
-        self.toggle_btn.clicked.connect(self._on_toggle)
-        self._update_toggle_style()
-        layout.addWidget(self.toggle_btn)
-
-        layout.addStretch()
-
-        dir_label = QLabel("Dir:")
-        dir_label.setStyleSheet("color: #777; font-size: 9px;")
-        layout.addWidget(dir_label)
-
-        self.dir_spinbox = QSpinBox()
-        self.dir_spinbox.setRange(0, 255)
-        self.dir_spinbox.setFixedWidth(50)
-        self.dir_spinbox.setFocusPolicy(Qt.ClickFocus)
-        self.dir_spinbox.setStyleSheet(
-            "QSpinBox { background-color: #3a3a3a; color: #e0e0e0; border: 1px solid #555; }"
-        )
-        layout.addWidget(self.dir_spinbox)
-
-        self.set_btn = QPushButton("Set")
-        self.set_btn.setFixedWidth(35)
-        self.set_btn.setStyleSheet("background-color: #555; color: #e0e0e0;")
-        self.set_btn.clicked.connect(self._on_set_direction)
-        layout.addWidget(self.set_btn)
-
-    def _on_toggle(self):
-        self.enabled = self.toggle_btn.isChecked()
-        self._update_toggle_style()
-        action = "Enable" if self.enabled else "Disable"
-        self.command_requested.emit(
-            {"type": "ComponentControl", "id": "cliff_ir", "action": {"type": action}}
-        )
-
-    def _update_toggle_style(self):
-        if self.enabled:
-            self.toggle_btn.setText("ON")
-            self.toggle_btn.setStyleSheet(
-                "background-color: #4CAF50; color: white; font-weight: bold;"
-            )
-        else:
-            self.toggle_btn.setText("OFF")
-            self.toggle_btn.setStyleSheet("background-color: #555; color: #ccc;")
-
-    def _on_set_direction(self):
-        self.command_requested.emit(
-            {
-                "type": "ComponentControl",
-                "id": "cliff_ir",
-                "action": {
-                    "type": "Configure",
-                    "config": {"direction": {"U8": self.dir_spinbox.value()}},
-                },
-            }
-        )
-
-
-class DustboxStatus(QWidget):
-    """Widget showing dustbox status with water level and pump control."""
-
-    water_pump_changed = pyqtSignal(float)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.is_2in1 = False
-        self.water_pump_enabled = False
-        self.water_pump_speed = 0
-        self._setup_ui()
-
-    def _setup_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-
-        # Status row
-        status_row = QHBoxLayout()
-        status_row.setSpacing(8)
-
-        self.status_dot = QLabel()
-        self.status_dot.setFixedSize(10, 10)
-        self.status_dot.setStyleSheet("background-color: #4CAF50; border-radius: 5px;")
-        status_row.addWidget(self.status_dot)
-
-        self.status_label = QLabel("Present")
-        self.status_label.setStyleSheet("color: #e0e0e0;")
-        status_row.addWidget(self.status_label)
-
-        self.type_label = QLabel("Unknown")
-        self.type_label.setStyleSheet("color: #777; font-size: 9px;")
-        status_row.addWidget(self.type_label)
-
-        status_row.addStretch()
-        layout.addLayout(status_row)
-
-        # Water level row
-        self.water_row = QWidget()
-        water_layout = QHBoxLayout(self.water_row)
-        water_layout.setContentsMargins(0, 0, 0, 0)
-        water_layout.setSpacing(8)
-
-        self.water_dot = QLabel()
-        self.water_dot.setFixedSize(10, 10)
-        self.water_dot.setStyleSheet("background-color: #666; border-radius: 5px;")
-        water_layout.addWidget(self.water_dot)
-
-        self.water_label = QLabel("Tank: --")
-        self.water_label.setStyleSheet("color: #777;")
-        water_layout.addWidget(self.water_label)
-
-        water_layout.addStretch()
-        layout.addWidget(self.water_row)
-
-        # Water pump control
-        self.pump_row = QWidget()
-        pump_layout = QHBoxLayout(self.pump_row)
-        pump_layout.setContentsMargins(0, 0, 0, 0)
-        pump_layout.setSpacing(6)
-
-        pump_label = QLabel("Pump:")
-        pump_label.setStyleSheet("color: #777; font-size: 9px;")
-        pump_layout.addWidget(pump_label)
-
-        self.pump_toggle = QPushButton("OFF")
-        self.pump_toggle.setCheckable(True)
-        self.pump_toggle.setFixedSize(40, 20)
-        self.pump_toggle.clicked.connect(self._on_pump_toggle)
-        self._update_pump_style()
-        pump_layout.addWidget(self.pump_toggle)
-
-        self.pump_slider = QSlider(Qt.Horizontal)
-        self.pump_slider.setRange(0, 4)
-        self.pump_slider.setFocusPolicy(Qt.NoFocus)
-        self.pump_slider.valueChanged.connect(self._on_pump_slider)
-        pump_layout.addWidget(self.pump_slider)
-
-        self.pump_speed_label = QLabel("0%")
-        self.pump_speed_label.setFixedWidth(25)
-        self.pump_speed_label.setStyleSheet("color: #aaa; font-size: 9px;")
-        pump_layout.addWidget(self.pump_speed_label)
-
-        layout.addWidget(self.pump_row)
-
-        # Initially hide water controls
-        self.water_row.setVisible(False)
-        self.pump_row.setVisible(False)
-
-    def _on_pump_toggle(self):
-        self.water_pump_enabled = self.pump_toggle.isChecked()
-        self._update_pump_style()
-        if self.water_pump_enabled and self.water_pump_speed == 0:
-            self.water_pump_speed = 100
-            self.pump_slider.setValue(4)
-            self.pump_speed_label.setText("100%")
-        self._emit_pump_command()
-
-    def _on_pump_slider(self, value):
-        self.water_pump_speed = value * 25
-        self.pump_speed_label.setText(f"{self.water_pump_speed}%")
-        if value > 0 and not self.water_pump_enabled:
-            self.water_pump_enabled = True
-            self.pump_toggle.setChecked(True)
-            self._update_pump_style()
-        elif value == 0 and self.water_pump_enabled:
-            self.water_pump_enabled = False
-            self.pump_toggle.setChecked(False)
-            self._update_pump_style()
-        self._emit_pump_command()
-
-    def _update_pump_style(self):
-        if self.water_pump_enabled:
-            self.pump_toggle.setText("ON")
-            self.pump_toggle.setStyleSheet(
-                "background-color: #2196F3; color: white; font-weight: bold; font-size: 9px;"
-            )
-        else:
-            self.pump_toggle.setText("OFF")
-            self.pump_toggle.setStyleSheet(
-                "background-color: #555; color: #ccc; font-size: 9px;"
-            )
-
-    def _emit_pump_command(self):
-        speed = float(self.water_pump_speed) if self.water_pump_enabled else 0.0
-        self.water_pump_changed.emit(speed)
-
-    def update_status(
-        self, attached: bool, dustbox_type: str = None, water_level: int = None
-    ):
-        if attached:
-            self.status_label.setText("Present")
-            self.status_label.setStyleSheet("color: #e0e0e0;")
-            self.status_dot.setStyleSheet(
-                "background-color: #4CAF50; border-radius: 5px;"
-            )
-        else:
-            self.status_label.setText("Missing")
-            self.status_label.setStyleSheet("color: #ff6b6b;")
-            self.status_dot.setStyleSheet(
-                "background-color: #f44336; border-radius: 5px;"
-            )
-
-        if water_level is not None and water_level > 0:
-            self.is_2in1 = True
-
-        if self.is_2in1:
-            self.type_label.setText("2-in-1")
-        elif dustbox_type == "dry":
-            self.type_label.setText("Dry")
-        else:
-            self.type_label.setText("")
-
-        self.water_row.setVisible(attached)
-        self.pump_row.setVisible(attached)
-
-        if water_level is not None and water_level > 0:
-            self.water_label.setText(f"Tank: {water_level}%")
-            self.water_label.setStyleSheet("color: #00BCD4;")
-            self.water_dot.setStyleSheet(
-                "background-color: #00BCD4; border-radius: 5px;"
-            )
-        else:
-            self.water_label.setText("Tank: --")
-            self.water_label.setStyleSheet("color: #777;")
-            self.water_dot.setStyleSheet("background-color: #666; border-radius: 5px;")
 
 
 class LEDControl(QWidget):
@@ -391,72 +122,6 @@ class LEDControl(QWidget):
         layout.addWidget(hint)
 
         layout.addStretch()
-
-
-class CalibrationControl(QWidget):
-    """Calibration controls for IMU and compass."""
-
-    command_requested = pyqtSignal(dict)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._setup_ui()
-
-    def _setup_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-
-        btn_style = "background-color: #555; color: #e0e0e0; padding: 3px 6px;"
-
-        # IMU row
-        imu_row = QHBoxLayout()
-        imu_label = QLabel("IMU")
-        imu_label.setStyleSheet("color: #aaa;")
-        imu_label.setFixedWidth(50)
-        imu_row.addWidget(imu_label)
-
-        imu_factory = QPushButton("Factory")
-        imu_factory.setStyleSheet(btn_style)
-        imu_factory.clicked.connect(lambda: self._send("imu", "Reset"))
-        imu_row.addWidget(imu_factory)
-
-        imu_query = QPushButton("Query")
-        imu_query.setStyleSheet(btn_style)
-        imu_query.clicked.connect(lambda: self._send("imu", "Enable"))
-        imu_row.addWidget(imu_query)
-
-        imu_row.addStretch()
-        layout.addLayout(imu_row)
-
-        # Compass row
-        compass_row = QHBoxLayout()
-        compass_label = QLabel("Compass")
-        compass_label.setStyleSheet("color: #aaa;")
-        compass_label.setFixedWidth(50)
-        compass_row.addWidget(compass_label)
-
-        compass_cal = QPushButton("Start Cal")
-        compass_cal.setStyleSheet(btn_style)
-        compass_cal.clicked.connect(lambda: self._send("compass", "Reset"))
-        compass_row.addWidget(compass_cal)
-
-        compass_query = QPushButton("Query")
-        compass_query.setStyleSheet(btn_style)
-        compass_query.clicked.connect(lambda: self._send("compass", "Enable"))
-        compass_row.addWidget(compass_query)
-
-        compass_row.addStretch()
-        layout.addLayout(compass_row)
-
-    def _send(self, component_id: str, action_type: str):
-        self.command_requested.emit(
-            {
-                "type": "ComponentControl",
-                "id": component_id,
-                "action": {"type": action_type},
-            }
-        )
 
 
 class PowerControl(QWidget):
@@ -562,9 +227,8 @@ class PowerControl(QWidget):
 class DriveControl(QWidget):
     """Manual directional controls, E-Stop, and speed slider."""
 
-    velocity_changed = pyqtSignal(float, float)
-    motor_toggled = pyqtSignal(bool)
-    emergency_stop = pyqtSignal()
+    control_action_changed = pyqtSignal(str, bool)
+    joystick_input = pyqtSignal(float, float)
 
     # Speed limits for manual control
     MAX_LINEAR_VELOCITY = 5.0  # m/s
@@ -577,6 +241,7 @@ class DriveControl(QWidget):
         self.angular_velocity = 0.0
         self.speed_percent = self.DEFAULT_SPEED_PERCENT  # 0-100%
         self.motor_enabled = False
+        self.mouse_joystick = None
         self._setup_ui()
 
     def _setup_ui(self):
@@ -584,9 +249,9 @@ class DriveControl(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        # Top row: Arrow buttons + controls
+        # Top row: directional buttons on the left, joystick on the right
         top_row = QHBoxLayout()
-        top_row.setSpacing(10)
+        top_row.setSpacing(6)
 
         # Arrow buttons grid (left side)
         arrow_widget = QWidget()
@@ -608,63 +273,113 @@ class DriveControl(QWidget):
         self.btn_forward = QPushButton("▲")
         self.btn_forward.setFixedSize(36, 36)
         self.btn_forward.setStyleSheet(btn_style)
-        self.btn_forward.pressed.connect(self._on_forward)
-        self.btn_forward.released.connect(self._on_released)
+        self.btn_forward.pressed.connect(
+            lambda: self.control_action_changed.emit("move_forward", True)
+        )
+        self.btn_forward.released.connect(
+            lambda: self.control_action_changed.emit("move_forward", False)
+        )
         grid.addWidget(self.btn_forward, 0, 1)
 
         self.btn_left = QPushButton("◀")
         self.btn_left.setFixedSize(36, 36)
         self.btn_left.setStyleSheet(btn_style)
-        self.btn_left.pressed.connect(self._on_left)
-        self.btn_left.released.connect(self._on_released)
+        self.btn_left.pressed.connect(
+            lambda: self.control_action_changed.emit("turn_left", True)
+        )
+        self.btn_left.released.connect(
+            lambda: self.control_action_changed.emit("turn_left", False)
+        )
         grid.addWidget(self.btn_left, 1, 0)
 
         self.btn_backward = QPushButton("▼")
         self.btn_backward.setFixedSize(36, 36)
         self.btn_backward.setStyleSheet(btn_style)
-        self.btn_backward.pressed.connect(self._on_backward)
-        self.btn_backward.released.connect(self._on_released)
+        self.btn_backward.pressed.connect(
+            lambda: self.control_action_changed.emit("move_backward", True)
+        )
+        self.btn_backward.released.connect(
+            lambda: self.control_action_changed.emit("move_backward", False)
+        )
         grid.addWidget(self.btn_backward, 1, 1)
 
         self.btn_right = QPushButton("▶")
         self.btn_right.setFixedSize(36, 36)
         self.btn_right.setStyleSheet(btn_style)
-        self.btn_right.pressed.connect(self._on_right)
-        self.btn_right.released.connect(self._on_released)
+        self.btn_right.pressed.connect(
+            lambda: self.control_action_changed.emit("turn_right", True)
+        )
+        self.btn_right.released.connect(
+            lambda: self.control_action_changed.emit("turn_right", False)
+        )
         grid.addWidget(self.btn_right, 1, 2)
 
-        top_row.addWidget(arrow_widget)
+        top_row.addWidget(arrow_widget, 0, Qt.AlignVCenter)
 
-        # Right side: Motor toggle, velocity, E-Stop
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(4)
+        self.mouse_joystick = VelocityJoystick(size=104)
+        self.mouse_joystick.setToolTip(
+            "Arrastra para controlar el movimiento. El eje Y avanza y el eje X gira."
+        )
+        self.mouse_joystick.position_changed.connect(self._on_mouse_joystick_position)
+        top_row.addWidget(self.mouse_joystick, 0, Qt.AlignVCenter)
+        top_row.addStretch()
+        layout.addLayout(top_row)
 
-        # Motor toggle row
-        motor_row = QHBoxLayout()
-        motor_label = QLabel("Motor")
-        motor_label.setStyleSheet("color: #aaa; font-size: 10px;")
-        motor_row.addWidget(motor_label)
+        self.speed_slider = ValueSlider(
+            label="Velocidad",
+            minimum=0,
+            maximum=100,
+            initial_value=self.DEFAULT_SPEED_PERCENT,
+            step=1,
+            page_step=10,
+            tick_interval=10,
+            suffix="%",
+        )
+        self.speed_slider.value_changed.connect(self._on_speed_changed)
+        layout.addWidget(self.speed_slider)
+
+        buttons_row = QHBoxLayout()
+        buttons_row.setSpacing(5)
 
         self.motor_toggle = QPushButton("OFF")
         self.motor_toggle.setCheckable(True)
-        self.motor_toggle.setFixedSize(45, 22)
-        self.motor_toggle.clicked.connect(self._on_motor_toggle)
+        self.motor_toggle.setFixedHeight(28)
+        self.motor_toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.motor_toggle.clicked.connect(
+            lambda enabled: self.control_action_changed.emit("motor_toggle", enabled)
+        )
         self._update_motor_style()
-        motor_row.addWidget(self.motor_toggle)
+        buttons_row.addWidget(self.motor_toggle)
 
-        motor_row.addStretch()
-        right_layout.addLayout(motor_row)
+        # Simple stop and emergency stop buttons
+        self.stop_btn = QPushButton("STOP")
+        self.stop_btn.setFixedHeight(28)
+        self.stop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.stop_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #666;
+                color: white;
+                font-weight: bold;
+                border: 2px solid #555;
+                border-radius: 4px;
+            }
+            QPushButton:hover { background-color: #777; }
+            QPushButton:pressed, QPushButton[controllerActive="true"] {
+                background-color: #999;
+                border-color: #bbb;
+            }
+        """)
+        self.stop_btn.pressed.connect(
+            lambda: self.control_action_changed.emit("stop", True)
+        )
+        self.stop_btn.released.connect(
+            lambda: self.control_action_changed.emit("stop", False)
+        )
+        buttons_row.addWidget(self.stop_btn)
 
-        # Velocity display
-        self.velocity_label = QLabel("0.0 / 0.0")
-        self.velocity_label.setStyleSheet("color: #777; font-size: 9px;")
-        right_layout.addWidget(self.velocity_label)
-
-        # E-Stop button
         self.estop_btn = QPushButton("E-STOP")
         self.estop_btn.setFixedHeight(28)
+        self.estop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.estop_btn.setStyleSheet("""
             QPushButton {
                 background-color: #d32f2f;
@@ -674,29 +389,55 @@ class DriveControl(QWidget):
                 border-radius: 4px;
             }
             QPushButton:hover { background-color: #f44336; }
-            QPushButton:pressed { background-color: #b71c1c; }
+            QPushButton:pressed, QPushButton[controllerActive="true"] {
+                background-color: #b71c1c;
+                border-color: #ff8a80;
+            }
         """)
-        self.estop_btn.clicked.connect(self._on_estop)
-        right_layout.addWidget(self.estop_btn)
-
-        top_row.addWidget(right_widget)
-        top_row.addStretch()
-        layout.addLayout(top_row)
-
-        speed_row = QHBoxLayout()
-        speed_label = QLabel("Velocidad")
-        speed_label.setStyleSheet("color: #aaa; font-size: 10px;")
-        speed_row.addWidget(speed_label)
-        self.speed_slider = QSlider(Qt.Horizontal)
-        self.speed_slider.setRange(0, 100)
-        self.speed_slider.setValue(self.DEFAULT_SPEED_PERCENT)
-        self.speed_slider.valueChanged.connect(self._on_speed_changed)
-        speed_row.addWidget(self.speed_slider, 1)
-        layout.addLayout(speed_row)
+        self.estop_btn.pressed.connect(self._on_estop)
+        self.estop_btn.released.connect(
+            lambda: self.control_action_changed.emit("emergency_stop", False)
+        )
+        buttons_row.addWidget(self.estop_btn)
+        layout.addLayout(buttons_row)
 
     def _on_speed_changed(self, value):
         """Handle speed slider changes; value is a percentage from 0 to 100."""
         self.speed_percent = value
+
+    def _on_mouse_joystick_position(self, turn: float, forward: float):
+        self.joystick_input.emit(turn, forward)
+
+    def set_mouse_joystick_enabled(self, enabled: bool):
+        self.mouse_joystick.set_mouse_enabled(enabled)
+        if not enabled:
+            self.mouse_joystick.set_position(0.0, 0.0)
+
+    def set_joystick_position(self, turn: float, forward: float):
+        self.mouse_joystick.set_position(turn, forward)
+
+    def set_direction_active(self, direction: str, active: bool):
+        button = {
+            "forward": self.btn_forward,
+            "backward": self.btn_backward,
+            "left": self.btn_left,
+            "right": self.btn_right,
+        }.get(direction)
+        if button is not None:
+            button.setDown(active)
+
+    def set_stop_active(self, active: bool):
+        self._set_controller_active(self.stop_btn, active)
+
+    def set_estop_active(self, active: bool):
+        self._set_controller_active(self.estop_btn, active)
+
+    @staticmethod
+    def _set_controller_active(button: QPushButton, active: bool):
+        button.setProperty("controllerActive", "true" if active else "false")
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
 
     def _get_linear_speed(self):
         """Get current linear speed based on slider percentage."""
@@ -706,66 +447,24 @@ class DriveControl(QWidget):
         """Get current angular speed based on slider percentage."""
         return self.MAX_ANGULAR_VELOCITY * self.speed_percent / 100.0
 
-    def _on_forward(self):
-        if not self.motor_enabled:
-            return
-        self.linear_velocity = self._get_linear_speed()
-        self.angular_velocity = 0.0
-        self._emit_velocity()
-
-    def _on_backward(self):
-        if not self.motor_enabled:
-            return
-        self.linear_velocity = -self._get_linear_speed()
-        self.angular_velocity = 0.0
-        self._emit_velocity()
-
-    def _on_left(self):
-        if not self.motor_enabled:
-            return
-        self.linear_velocity = 0.0
-        self.angular_velocity = self._get_angular_speed()
-        self._emit_velocity()
-
-    def _on_right(self):
-        if not self.motor_enabled:
-            return
-        self.linear_velocity = 0.0
-        self.angular_velocity = -self._get_angular_speed()
-        self._emit_velocity()
-
-    def _on_released(self):
-        if not self.motor_enabled:
-            return
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self._emit_velocity()
-
-    def _emit_velocity(self):
-        self.velocity_label.setText(
-            f"{self.linear_velocity:.1f} / {self.angular_velocity:.1f}"
-        )
-        self.velocity_changed.emit(self.linear_velocity, self.angular_velocity)
-
-    def _on_motor_toggle(self):
-        self.set_motor_enabled(self.motor_toggle.isChecked())
-        self.motor_toggled.emit(self.motor_enabled)
-
     def _update_motor_style(self):
         if self.motor_enabled:
             self.motor_toggle.setText("ON")
             self.motor_toggle.setStyleSheet(
-                "background-color: #4CAF50; color: white; font-weight: bold;"
+                "background-color: #4CAF50; color: white; font-weight: bold; "
+                "border: 2px solid #388e3c; border-radius: 4px;"
             )
         else:
             self.motor_toggle.setText("OFF")
-            self.motor_toggle.setStyleSheet("background-color: #555; color: #ccc;")
+            self.motor_toggle.setStyleSheet(
+                "background-color: #555; color: #ccc; font-weight: bold; "
+                "border: 2px solid #444; border-radius: 4px;"
+            )
 
     def _on_estop(self):
         self.linear_velocity = 0.0
         self.angular_velocity = 0.0
-        self.velocity_label.setText("STOP")
-        self.emergency_stop.emit()
+        self.control_action_changed.emit("emergency_stop", True)
 
     def set_motor_enabled(self, enabled: bool):
         self.motor_enabled = enabled
@@ -775,13 +474,14 @@ class DriveControl(QWidget):
     def set_velocity(self, linear: float, angular: float):
         self.linear_velocity = linear
         self.angular_velocity = angular
-        self.velocity_label.setText(f"{linear:.1f} / {angular:.1f}")
 
 
 class ControlPanel(QWidget):
     """Control panel with collapsible groups."""
 
     command_requested = pyqtSignal(dict)
+    action_requested = pyqtSignal(str, bool)
+    joystick_input = pyqtSignal(float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -814,9 +514,8 @@ class ControlPanel(QWidget):
         # === Motion Control (TOP) ===
         self.motion_group = CollapsibleGroup("Motion Control")
         self.drive_control = DriveControl()
-        self.drive_control.velocity_changed.connect(self._on_velocity_changed)
-        self.drive_control.motor_toggled.connect(self._on_motor_toggled)
-        self.drive_control.emergency_stop.connect(self._on_emergency_stop)
+        self.drive_control.control_action_changed.connect(self.action_requested.emit)
+        self.drive_control.joystick_input.connect(self.joystick_input.emit)
         self.motion_group.add_widget(self.drive_control)
         layout.addWidget(self.motion_group)
 
@@ -825,11 +524,6 @@ class ControlPanel(QWidget):
         self.actuator_row = CompactActuatorRow()
         self.actuator_row.command_changed.connect(self._on_actuator_command)
         self.cleaning_group.add_widget(self.actuator_row)
-
-        # Water pump (in dustbox)
-        self.dustbox_status = DustboxStatus()
-        self.dustbox_status.water_pump_changed.connect(self._on_water_pump_command)
-        self.cleaning_group.add_widget(self.dustbox_status)
         layout.addWidget(self.cleaning_group)
 
         # === Sensors ===
@@ -837,10 +531,6 @@ class ControlPanel(QWidget):
         self.lidar_control = LidarControl()
         self.lidar_control.lidar_toggled.connect(self._on_lidar_toggled)
         self.sensors_group.add_widget(self.lidar_control)
-
-        self.cliff_ir_control = CliffIRControl()
-        self.cliff_ir_control.command_requested.connect(self._forward_command)
-        self.sensors_group.add_widget(self.cliff_ir_control)
         layout.addWidget(self.sensors_group)
 
         # === System ===
@@ -849,13 +539,6 @@ class ControlPanel(QWidget):
         self.led_ctrl.command_changed.connect(self._on_led_command)
         self.system_group.add_widget(self.led_ctrl)
         layout.addWidget(self.system_group)
-
-        # === Calibration ===
-        self.calibration_group = CollapsibleGroup("Calibration")
-        self.calibration_control = CalibrationControl()
-        self.calibration_control.command_requested.connect(self._forward_command)
-        self.calibration_group.add_widget(self.calibration_control)
-        layout.addWidget(self.calibration_group)
 
         # === Power Management ===
         self.power_group = CollapsibleGroup("Power Management")
@@ -917,40 +600,8 @@ class ControlPanel(QWidget):
             {"type": "ComponentControl", "id": "lidar", "action": {"type": action}}
         )
 
-    def _on_velocity_changed(self, linear: float, angular: float):
-        self.command_requested.emit(
-            {
-                "type": "ComponentControl",
-                "id": "drive",
-                "action": {
-                    "type": "Configure",
-                    "config": {"linear": {"F32": linear}, "angular": {"F32": angular}},
-                },
-            }
-        )
-
-    def _on_motor_toggled(self, enabled: bool):
-        action = "Enable" if enabled else "Disable"
-        self.command_requested.emit(
-            {"type": "ComponentControl", "id": "drive", "action": {"type": action}}
-        )
-
-    def _on_emergency_stop(self):
-        self.command_requested.emit(
-            {"type": "ComponentControl", "id": "drive", "action": {"type": "Reset"}}
-        )
-
     def _forward_command(self, command: dict):
         self.command_requested.emit(command)
-
-    def update_sensors(self, data: dict):
-        dustbox_attached = data.get("dustbox_attached", True)
-        water_level = data.get("water_tank_level", None)
-        dustbox_type = "2in1" if water_level and water_level > 0 else None
-        self.dustbox_status.update_status(dustbox_attached, dustbox_type, water_level)
-
-        if "scan" in data:
-            self.lidar_control.update_status(True)
 
     def set_lidar_enabled(self, enabled: bool):
         self.lidar_control.set_enabled(enabled)

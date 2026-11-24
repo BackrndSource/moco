@@ -1,6 +1,7 @@
 """Hot-plug controller discovery and shared controller registry."""
 
 import logging
+import json
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
@@ -152,12 +153,18 @@ class ControllerManager(QObject):
         if changed:
             self.controllers_changed.emit()
 
-    def set_keyboard_binding(self, action: ControllerAction, key_sequence: str):
+    def set_keyboard_binding(self, action: ControllerAction, key_binding: str):
         if not isinstance(action, ControllerAction):
             raise ValueError(f"Unknown keyboard action: {action!r}")
-        if not isinstance(key_sequence, str):
-            raise ValueError("Keyboard bindings must be strings")
-        self._keyboard_bindings[action] = key_sequence
+        if not isinstance(key_binding, str):
+            raise ValueError("Keyboard bindings must be JSON strings")
+        try:
+            keys = json.loads(key_binding)
+        except json.JSONDecodeError as error:
+            raise ValueError("Keyboard bindings must be JSON arrays") from error
+        if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+            raise ValueError("Keyboard bindings must contain a list of key names")
+        self._keyboard_bindings[action] = json.dumps(keys, ensure_ascii=False)
         self._save_config()
 
     def set_joystick_mapping(
@@ -366,7 +373,14 @@ class ControllerManager(QObject):
         for action in ControllerAction:
             value = bindings.get(action.value)
             if isinstance(value, str):
-                self._keyboard_bindings[action] = value
+                try:
+                    keys = json.loads(value)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(keys, list) and all(isinstance(key, str) for key in keys):
+                    self._keyboard_bindings[action] = json.dumps(
+                        keys, ensure_ascii=False
+                    )
 
         for controller_id, profile in config.get("controllers", {}).items():
             if not controller_id:

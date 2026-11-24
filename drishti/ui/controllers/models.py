@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
+import json
 
 
 class ControllerType(str, Enum):
@@ -348,17 +349,17 @@ CONTROLLER_ACTION_LABELS = {
 }
 
 DEFAULT_KEY_BINDINGS = {
-    ControllerAction.MOVE_FORWARD: "Up",
-    ControllerAction.MOVE_BACKWARD: "Down",
-    ControllerAction.TURN_LEFT: "Left",
-    ControllerAction.TURN_RIGHT: "Right",
-    ControllerAction.STOP: "",
-    ControllerAction.EMERGENCY_STOP: "Space",
-    ControllerAction.MOTOR_TOGGLE: "M",
-    ControllerAction.LIDAR_TOGGLE: "L",
-    ControllerAction.SPEED_INCREASE: "",
-    ControllerAction.SPEED_DECREASE: "",
-    ControllerAction.VACUUM_TOGGLE: "V",
-    ControllerAction.MAIN_BRUSH_TOGGLE: "B",
-    ControllerAction.SIDE_BRUSH_TOGGLE: "S",
+    ControllerAction.MOVE_FORWARD: json.dumps(["Up"]),
+    ControllerAction.MOVE_BACKWARD: json.dumps(["Down"]),
+    ControllerAction.TURN_LEFT: json.dumps(["Left"]),
+    ControllerAction.TURN_RIGHT: json.dumps(["Right"]),
+    ControllerAction.STOP: "[]",
+    ControllerAction.EMERGENCY_STOP: json.dumps(["Space"]),
+    ControllerAction.MOTOR_TOGGLE: json.dumps(["M"]),
+    ControllerAction.LIDAR_TOGGLE: json.dumps(["L"]),
+    ControllerAction.SPEED_INCREASE: "[]",
+    ControllerAction.SPEED_DECREASE: "[]",
+    ControllerAction.VACUUM_TOGGLE: json.dumps(["V"]),
+    ControllerAction.MAIN_BRUSH_TOGGLE: json.dumps(["B"]),
+    ControllerAction.SIDE_BRUSH_TOGGLE: json.dumps(["S"]),
 }
