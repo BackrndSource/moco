@@ -7,7 +7,7 @@ from pathlib import Path
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 
-from .config_store import ControllerConfigStore
+from .store import ControllerConfigStore
 from .sdl_input import SDLInput
 from .models import (
     DEFAULT_KEY_BINDINGS,
@@ -65,9 +65,7 @@ class ControllerManager(QObject):
         self._sdl_input = SDLInput(self)
         self._sdl_input.devices_changed.connect(self._on_sdl_devices_changed)
         self._sdl_input.axes_changed.connect(self._on_joystick_axes_changed)
-        self._sdl_input.controls_changed.connect(
-            self._on_joystick_controls_changed
-        )
+        self._sdl_input.controls_changed.connect(self._on_joystick_controls_changed)
         self._sdl_input.error_occurred.connect(self.joystick_input_failed)
         self._input_stopped = False
         QTimer.singleShot(0, self._start_sdl_input)
@@ -148,9 +146,7 @@ class ControllerManager(QObject):
         discovered_ids = set(devices)
         for controller_id, data in devices.items():
             if not isinstance(data, JoystickController):
-                raise ValueError(
-                    f"SDL reported a non-joystick device: {controller_id}"
-                )
+                raise ValueError(f"SDL reported a non-joystick device: {controller_id}")
             controller = self._controllers.get(controller_id)
             if controller is None:
                 controller = self._create_controller(data)
@@ -215,10 +211,9 @@ class ControllerManager(QObject):
         self,
         controller_id: str,
         action: ControllerAction,
-        controls: tuple[JoystickControl, ...]
-        | list[JoystickControl]
-        | JoystickControl
-        | None,
+        controls: (
+            tuple[JoystickControl, ...] | list[JoystickControl] | JoystickControl | None
+        ),
     ):
         controller = self._controllers.get(controller_id)
         if not isinstance(controller, JoystickController):
@@ -439,9 +434,7 @@ class ControllerManager(QObject):
             vendor_id = profile.get("vendor_id")
             product_id = profile.get("product_id")
             if not self._is_usb_id(vendor_id) or not self._is_usb_id(product_id):
-                raise ValueError(
-                    f"Invalid USB IDs in profile {controller_id!r}"
-                )
+                raise ValueError(f"Invalid USB IDs in profile {controller_id!r}")
             action_bindings = profile.get("action_bindings", {})
             if not isinstance(action_bindings, dict):
                 raise ValueError(
