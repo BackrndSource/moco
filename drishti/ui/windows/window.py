@@ -13,15 +13,15 @@ from PyQt5.QtWidgets import (
 
 from ui.controllers.manager import ControllerManager
 from ui.controllers.models import ControllerType
-from ui.main_window import MainWindow
+from ui.windows.robots import RobotsWindow
 from ui.robots import RobotManager
-from ui.test_window import TestWindow
+from ui.windows.test import TestWindow
 from ui.widgets.controller_settings import ControllerSettingsWidget
 from ui.widgets.lan_discovery import LanDiscoveryWidget
 from ui.widgets.miio_discovery import MiioDiscoveryWidget
 
 
-class DrishtiWindow(QMainWindow):
+class MainWindow(QMainWindow):
     """Main window with the existing Test view and a robot discovery tab."""
 
     def __init__(
@@ -60,9 +60,7 @@ class DrishtiWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.controller_manager = ControllerManager(parent=self)
-        self.main_tab = MainWindow(
-            self.robot_manager, self.controller_manager
-        )
+        self.main_tab = RobotsWindow(self.robot_manager, self.controller_manager)
         self.main_tab.joystick_inputs_changed.connect(
             self._on_main_joystick_inputs_changed
         )
@@ -100,10 +98,10 @@ class DrishtiWindow(QMainWindow):
         )
 
         self.tabs.addTab(self.main_tab, "Robots")
-        self.tabs.addTab(self.test_tab, "Test")
         self.tabs.addTab(self.lan_discovery_tab, "Descubrir LAN")
         self.tabs.addTab(self.miio_discovery_tab, "Descubrir Miio")
         self.tabs.addTab(self.controller_settings_tab, "Controles")
+        self.tabs.addTab(self.test_tab, "Test")
         self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
         application = QApplication.instance()

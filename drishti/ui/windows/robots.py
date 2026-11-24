@@ -17,7 +17,7 @@ from ui.widgets.managed_robot_cards import ManagedRobotCardList
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 
 
-class MainWindow(QWidget):
+class RobotsWindow(QWidget):
     """Show managed robots and route selected controllers to their cards."""
 
     joystick_inputs_changed = pyqtSignal(object)
@@ -51,21 +51,15 @@ class MainWindow(QWidget):
         header.addWidget(self.status_label)
         layout.addLayout(header)
 
-        self.robot_cards = ManagedRobotCardList(
-            robot_manager, controller_manager
-        )
+        self.robot_cards = ManagedRobotCardList(robot_manager, controller_manager)
         layout.addWidget(self.robot_cards, 1)
 
         robot_manager.robots_changed.connect(self._refresh_robots)
         robot_manager.controller_assignments_changed.connect(
             self._on_controller_assignments_changed
         )
-        controller_manager.controllers_changed.connect(
-            self._refresh_controller_choices
-        )
-        controller_manager.joystick_axes_changed.connect(
-            self._on_joystick_axes_changed
-        )
+        controller_manager.controllers_changed.connect(self._refresh_controller_choices)
+        controller_manager.joystick_axes_changed.connect(self._on_joystick_axes_changed)
         controller_manager.joystick_controls_changed.connect(
             self._on_joystick_controls_changed
         )
@@ -88,9 +82,7 @@ class MainWindow(QWidget):
                 count = self._keyboard_action_counts.get(action, 0)
                 self._keyboard_action_counts[action] = count + 1
                 if count == 0:
-                    self._update_controller_action(
-                        "system:keyboard", action, True
-                    )
+                    self._update_controller_action("system:keyboard", action, True)
             return bool(actions)
 
         actions = self._keyboard_actions_by_key.pop(key, set())
@@ -98,9 +90,7 @@ class MainWindow(QWidget):
             count = self._keyboard_action_counts.get(action, 0)
             if count <= 1:
                 self._keyboard_action_counts.pop(action, None)
-                self._update_controller_action(
-                    "system:keyboard", action, False
-                )
+                self._update_controller_action("system:keyboard", action, False)
             else:
                 self._keyboard_action_counts[action] = count - 1
         return bool(actions)
@@ -117,9 +107,7 @@ class MainWindow(QWidget):
         self._set_controller_actions("system:keyboard", set())
 
     def _refresh_robots(self, robots):
-        robots = tuple(
-            sorted(robots, key=lambda robot: ipaddress.ip_address(robot.ip))
-        )
+        robots = tuple(sorted(robots, key=lambda robot: ipaddress.ip_address(robot.ip)))
         self.robot_cards.set_robots(robots)
         self._clear_unassigned_joystick_state()
         self.status_label.setText(f"{len(robots)} robot(s)")
@@ -178,9 +166,7 @@ class MainWindow(QWidget):
             for robot in self.robot_manager.robots
             for controller_id in self.robot_manager.get_controller_ids(robot.ip)
         }
-        tracked = set(self._active_controller_actions) | set(
-            self._latest_joystick_axes
-        )
+        tracked = set(self._active_controller_actions) | set(self._latest_joystick_axes)
         for controller_id in tracked - assigned:
             controller = self.controller_manager.get_controller(controller_id)
             if not isinstance(controller, JoystickController):
@@ -221,9 +207,7 @@ class MainWindow(QWidget):
     def _update_controller_action(
         self, controller_id: str, action: ControllerAction, pressed: bool
     ):
-        actions = set(
-            self._active_controller_actions.get(controller_id, set())
-        )
+        actions = set(self._active_controller_actions.get(controller_id, set()))
         if pressed:
             actions.add(action)
         else:
@@ -238,9 +222,6 @@ class MainWindow(QWidget):
         for ip in self.robot_manager.robots:
             for controller_id in self.robot_manager.get_controller_ids(ip.ip):
                 controller = self.controller_manager.get_controller(controller_id)
-                if (
-                    isinstance(controller, JoystickController)
-                    and controller.connected
-                ):
+                if isinstance(controller, JoystickController) and controller.connected:
                     enabled.add(controller_id)
         return tuple(sorted(enabled))

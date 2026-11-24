@@ -127,6 +127,7 @@ class MotionControlWidget(QWidget):
                 font-weight: bold;
                 border: 1px solid #41494b;
                 border-radius: 5px;
+                padding: 0 6px;
             }
             QPushButton:hover { background-color: #2d3435; }
             QPushButton:pressed, QPushButton[controllerActive="true"] {
@@ -152,6 +153,7 @@ class MotionControlWidget(QWidget):
                 font-weight: bold;
                 border: 1px solid #674040;
                 border-radius: 5px;
+                padding: 0 6px;
             }
             QPushButton:hover { background-color: #462b2b; }
             QPushButton:pressed, QPushButton[controllerActive="true"] {
