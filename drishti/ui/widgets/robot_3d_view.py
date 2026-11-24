@@ -5,9 +5,8 @@ Replaces the 2D top-view with a see-through 3D wireframe showing
 animated internal components.
 """
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QProgressBar
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QPainter, QColor, QLinearGradient
 
 import pyqtgraph.opengl as gl
 
@@ -26,6 +25,7 @@ from .robot_3d_geometry import (
     rotate_geometry_x,
     rotate_wheel_x,
 )
+from .battery_indicator import BatteryIndicator
 
 
 # Color palette (RGBA, 0.0-1.0)
@@ -61,75 +61,6 @@ CAMERA_PRESETS = {
     'front': {'distance': 450, 'elevation': 15, 'azimuth': 90},
     'side': {'distance': 450, 'elevation': 15, 'azimuth': 0},
 }
-
-
-class BatteryBar(QWidget):
-    """Custom battery bar widget with animated charging effect."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedHeight(10)
-        self._level = 0  # 0-100
-        self._charging = False
-        self._animation_phase = 0
-
-    def set_level(self, level: int):
-        """Set battery level (0-100)."""
-        self._level = max(0, min(100, level))
-        self.update()
-
-    def set_charging(self, charging: bool):
-        """Set charging state."""
-        self._charging = charging
-        self.update()
-
-    def advance_animation(self):
-        """Advance charging animation phase."""
-        self._animation_phase = (self._animation_phase + 1) % 4
-        if self._charging:
-            self.update()
-
-    def paintEvent(self, event):
-        """Paint the battery bar."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-
-        w = self.width()
-        h = self.height()
-
-        # Background (empty battery)
-        painter.setBrush(QColor(60, 60, 60))
-        painter.setPen(QColor(80, 80, 80))
-        painter.drawRoundedRect(0, 0, w, h, 3, 3)
-
-        # Calculate fill width
-        fill_width = int((w - 4) * self._level / 100)
-
-        if fill_width > 0:
-            # Determine color based on level
-            if self._level > 50:
-                color = QColor(76, 175, 80)  # Green
-            elif self._level > 20:
-                color = QColor(255, 193, 7)  # Yellow/Orange
-            else:
-                color = QColor(244, 67, 54)  # Red
-
-            # If charging, create animated gradient
-            if self._charging:
-                gradient = QLinearGradient(2, 0, 2 + fill_width, 0)
-                # Animate by shifting gradient stops
-                offset = self._animation_phase * 0.25
-                gradient.setColorAt(0, color.darker(120))
-                gradient.setColorAt((0.5 + offset) % 1.0, color.lighter(130))
-                gradient.setColorAt(1, color.darker(120))
-                painter.setBrush(gradient)
-            else:
-                painter.setBrush(color)
-
-            painter.setPen(Qt.NoPen)
-            painter.drawRoundedRect(2, 2, fill_width, h - 4, 2, 2)
-
-        painter.end()
 
 
 class Robot3DView(QWidget):
@@ -323,61 +254,8 @@ class Robot3DView(QWidget):
         layout.addStretch()
 
     def _create_battery_overlay(self):
-        """Create battery status display overlay with charging animation."""
-        self.battery_overlay = QWidget(self.gl_widget)
-        self.battery_overlay.setStyleSheet("""
-            background-color: rgba(45, 45, 45, 180);
-            border-radius: 8px;
-        """)
-        self.battery_overlay.setFixedSize(130, 85)
-
-        layout = QVBoxLayout(self.battery_overlay)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(3)
-
-        # Title with charging indicator
-        title_layout = QHBoxLayout()
-        title_layout.setSpacing(4)
-
-        title = QLabel("Battery")
-        title.setStyleSheet("color: #ddd; font-weight: bold; font-size: 10px; background: transparent;")
-        title_layout.addWidget(title)
-
-        self.charging_indicator = QLabel("")
-        self.charging_indicator.setStyleSheet("color: #4CAF50; font-size: 14px; background: transparent;")
-        title_layout.addWidget(self.charging_indicator)
-        title_layout.addStretch()
-
-        layout.addLayout(title_layout)
-
-        # Battery percentage and voltage in same row
-        info_layout = QHBoxLayout()
-        info_layout.setSpacing(8)
-
-        self.battery_percent_label = QLabel("0%")
-        self.battery_percent_label.setStyleSheet("color: #aaa; font-size: 18px; font-weight: bold; background: transparent;")
-        info_layout.addWidget(self.battery_percent_label)
-
-        self.battery_voltage_label = QLabel("0.0V")
-        self.battery_voltage_label.setStyleSheet("color: #888; font-size: 11px; background: transparent;")
-        self.battery_voltage_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        info_layout.addWidget(self.battery_voltage_label)
-
-        layout.addLayout(info_layout)
-
-        # Battery bar container
-        bar_container = QWidget()
-        bar_container.setFixedHeight(14)
-        bar_container.setStyleSheet("background: transparent;")
-        bar_layout = QHBoxLayout(bar_container)
-        bar_layout.setContentsMargins(0, 0, 0, 0)
-        bar_layout.setSpacing(0)
-
-        # Battery bar (custom painted)
-        self.battery_bar = BatteryBar()
-        bar_layout.addWidget(self.battery_bar)
-
-        layout.addWidget(bar_container)
+        """Create the reusable compact battery status overlay."""
+        self.battery_overlay = BatteryIndicator(self.gl_widget)
 
     def _create_button_overlay(self):
         """Create button counter overlay (shown when buttons are pressed)."""
@@ -751,10 +629,7 @@ class Robot3DView(QWidget):
         if self.is_charging:
             self._charging_animation_phase += 1
             if self._charging_animation_phase % 10 == 0:  # Every ~160ms
-                if hasattr(self, 'battery_bar'):
-                    self.battery_bar.advance_animation()
-                # Update charging indicator color animation
-                self.update_battery(self.battery_level, self.battery_voltage, self.is_charging)
+                self.battery_overlay.advance_animation()
 
         # Update animated geometry (brushes/fan/wheels/lidar)
         self._update_animated_geometry()
@@ -891,48 +766,7 @@ class Robot3DView(QWidget):
         self.battery_voltage = voltage
         self.is_charging = charging
 
-        # Update battery bar
-        if hasattr(self, 'battery_bar'):
-            self.battery_bar.set_level(level)
-            self.battery_bar.set_charging(charging)
-
-        # Update percentage label
-        if hasattr(self, 'battery_percent_label'):
-            self.battery_percent_label.setText(f"{level}%")
-            # Color based on level
-            if level > 50:
-                color = "#4CAF50"  # Green
-            elif level > 20:
-                color = "#FFC107"  # Yellow/Orange
-            else:
-                color = "#F44336"  # Red
-            self.battery_percent_label.setStyleSheet(
-                f"color: {color}; font-size: 18px; font-weight: bold; background: transparent;"
-            )
-
-        # Update voltage label
-        if hasattr(self, 'battery_voltage_label'):
-            self.battery_voltage_label.setText(f"{voltage:.1f}V")
-
-        # Update charging indicator with animation
-        if hasattr(self, 'charging_indicator'):
-            if charging:
-                # Animate the charging indicator
-                phase = self._charging_animation_phase % 4
-                if phase == 0:
-                    self.charging_indicator.setText("⚡")
-                    self.charging_indicator.setStyleSheet("color: #4CAF50; font-size: 14px; background: transparent;")
-                elif phase == 1:
-                    self.charging_indicator.setText("⚡")
-                    self.charging_indicator.setStyleSheet("color: #8BC34A; font-size: 14px; background: transparent;")
-                elif phase == 2:
-                    self.charging_indicator.setText("⚡")
-                    self.charging_indicator.setStyleSheet("color: #CDDC39; font-size: 14px; background: transparent;")
-                else:
-                    self.charging_indicator.setText("⚡")
-                    self.charging_indicator.setStyleSheet("color: #FFEB3B; font-size: 14px; background: transparent;")
-            else:
-                self.charging_indicator.setText("")
+        self.battery_overlay.set_battery(level, voltage, charging)
 
     def update_actuator(self, actuator_id: str, speed: float):
         """Update actuator speed for animation.
