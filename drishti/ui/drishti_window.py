@@ -54,8 +54,8 @@ class DrishtiWindow(QMainWindow):
         self.controller_manager.joystick_axes_changed.connect(
             self.controller_settings_tab.update_joystick_preview
         )
-        self.controller_manager.joystick_buttons_changed.connect(
-            self.controller_settings_tab.update_joystick_buttons
+        self.controller_manager.joystick_controls_changed.connect(
+            self.controller_settings_tab.update_joystick_controls
         )
         self.controller_manager.joystick_input_failed.connect(
             self.controller_settings_tab.show_input_error

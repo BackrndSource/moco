@@ -26,6 +26,9 @@ from ui.controllers.models import (
     CONTROLLER_ACTION_LABELS,
     ControllerAction,
     ControllerType,
+    JoystickControl,
+    JoystickControlKind,
+    JoystickHatDirection,
     JoystickController,
     KeyboardController,
 )
@@ -35,6 +38,16 @@ from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.velocity_joystick import VelocityJoystick
 
 JOYSTICK_AXIS_LABELS = {f"axis_{index}": f"Eje {index}" for index in range(32)}
+JOYSTICK_HAT_DIRECTION_LABELS = {
+    JoystickHatDirection.UP: "arriba",
+    JoystickHatDirection.UP_RIGHT: "arriba + derecha",
+    JoystickHatDirection.RIGHT: "derecha",
+    JoystickHatDirection.DOWN_RIGHT: "abajo + derecha",
+    JoystickHatDirection.DOWN: "abajo",
+    JoystickHatDirection.DOWN_LEFT: "abajo + izquierda",
+    JoystickHatDirection.LEFT: "izquierda",
+    JoystickHatDirection.UP_LEFT: "arriba + izquierda",
+}
 
 
 class KeySequenceCaptureEdit(QLineEdit):
@@ -545,7 +558,9 @@ class ControllerSettingsWidget(QWidget):
         preview_layout.addWidget(self.preview_speed_slider)
         self.preview_buttons_input = QLineEdit()
         self.preview_buttons_input.setReadOnly(True)
-        self.preview_buttons_input.setPlaceholderText("Botones pulsados ...")
+        self.preview_buttons_input.setPlaceholderText(
+            "Botones y direcciones de cruceta pulsados..."
+        )
         self.preview_buttons_input.setSizePolicy(
             QSizePolicy.Expanding, QSizePolicy.Fixed
         )
@@ -730,10 +745,19 @@ class ControllerSettingsWidget(QWidget):
         self._apply_joystick_preview(controller)
 
     @pyqtSlot(str, object)
-    def update_joystick_buttons(self, controller_id: str, buttons):
+    def update_joystick_controls(
+        self, controller_id: str, controls: tuple[JoystickControl, ...]
+    ):
         if controller_id != self._preview_controller_id:
             return
-        pressed = ", ".join(str(button + 1) for button in buttons)
+        labels = []
+        for control in controls:
+            if control.kind is JoystickControlKind.BUTTON:
+                labels.append(f"Botón {control.index + 1}")
+            elif control.direction is not None:
+                direction = JOYSTICK_HAT_DIRECTION_LABELS[control.direction]
+                labels.append(f"Cruceta {control.index + 1}: {direction}")
+        pressed = ", ".join(labels)
         self.preview_buttons_input.setText(pressed)
 
     def _apply_joystick_preview(self, controller: JoystickController):

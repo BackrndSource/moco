@@ -5,7 +5,12 @@ import logging
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-from .models import JoystickController
+from .models import (
+    JoystickControl,
+    JoystickControlKind,
+    JoystickController,
+    JoystickHatDirection,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +20,7 @@ class SDLInput(QObject):
 
     devices_changed = pyqtSignal(object)
     axes_changed = pyqtSignal(str, object)
-    buttons_changed = pyqtSignal(str, object)
+    controls_changed = pyqtSignal(str, object)
     error_occurred = pyqtSignal(str)
 
     SAMPLE_INTERVAL_MS = 10
@@ -29,8 +34,9 @@ class SDLInput(QObject):
         self._opened_device_id: str | None = None
         self._axes: tuple[str, ...] = ()
         self._button_count = 0
+        self._hat_count = 0
         self._last_axes = None
-        self._last_buttons = None
+        self._last_controls = None
         self._last_devices = None
         self._timer = QTimer(self)
         self._timer.setInterval(self.SAMPLE_INTERVAL_MS)
@@ -207,8 +213,9 @@ class SDLInput(QObject):
             f"axis_{index}" for index in range(min(axis_count, self.MAX_AXES))
         )
         self._button_count = max(0, sdl.SDL_JoystickNumButtons(joystick))
+        self._hat_count = max(0, sdl.SDL_JoystickNumHats(joystick))
         self._last_axes = None
-        self._last_buttons = None
+        self._last_controls = None
         self._publish_selected_joystick_state()
 
     def _publish_selected_joystick_state(self):
@@ -221,17 +228,26 @@ class SDLInput(QObject):
             axis: self._normalize_axis(sdl.SDL_JoystickGetAxis(joystick, index))
             for index, axis in enumerate(self._axes)
         }
-        buttons = tuple(
-            index
+        controls = [
+            JoystickControl(JoystickControlKind.BUTTON, index)
             for index in range(self._button_count)
             if sdl.SDL_JoystickGetButton(joystick, index)
-        )
+        ]
+        for index in range(self._hat_count):
+            direction = self._hat_direction(
+                sdl, sdl.SDL_JoystickGetHat(joystick, index)
+            )
+            if direction is not None:
+                controls.append(
+                    JoystickControl(JoystickControlKind.HAT, index, direction)
+                )
+        controls = tuple(controls)
         if axes != self._last_axes:
             self._last_axes = axes
             self.axes_changed.emit(self._opened_device_id, axes)
-        if buttons != self._last_buttons:
-            self._last_buttons = buttons
-            self.buttons_changed.emit(self._opened_device_id, buttons)
+        if controls != self._last_controls:
+            self._last_controls = controls
+            self.controls_changed.emit(self._opened_device_id, controls)
 
     def _close_joystick(self):
         if self._sdl is not None and self._joystick is not None:
@@ -240,8 +256,23 @@ class SDLInput(QObject):
         self._opened_device_id = None
         self._axes = ()
         self._button_count = 0
+        self._hat_count = 0
         self._last_axes = None
-        self._last_buttons = None
+        self._last_controls = None
+
+    @staticmethod
+    def _hat_direction(sdl, value: int) -> JoystickHatDirection | None:
+        directions = {
+            sdl.SDL_HAT_UP: JoystickHatDirection.UP,
+            sdl.SDL_HAT_UP | sdl.SDL_HAT_RIGHT: JoystickHatDirection.UP_RIGHT,
+            sdl.SDL_HAT_RIGHT: JoystickHatDirection.RIGHT,
+            sdl.SDL_HAT_DOWN | sdl.SDL_HAT_RIGHT: JoystickHatDirection.DOWN_RIGHT,
+            sdl.SDL_HAT_DOWN: JoystickHatDirection.DOWN,
+            sdl.SDL_HAT_DOWN | sdl.SDL_HAT_LEFT: JoystickHatDirection.DOWN_LEFT,
+            sdl.SDL_HAT_LEFT: JoystickHatDirection.LEFT,
+            sdl.SDL_HAT_UP | sdl.SDL_HAT_LEFT: JoystickHatDirection.UP_LEFT,
+        }
+        return directions.get(value)
 
     @staticmethod
     def _normalize_axis(value: int) -> float:

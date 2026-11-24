@@ -1,11 +1,49 @@
 """Typed controller models and configurable input mappings."""
 
+from dataclasses import dataclass
 from enum import Enum
 
 
 class ControllerType(str, Enum):
     KEYBOARD = "keyboard"
     JOYSTICK = "joystick"
+
+
+class JoystickControlKind(str, Enum):
+    BUTTON = "button"
+    HAT = "hat"
+
+
+class JoystickHatDirection(str, Enum):
+    UP = "up"
+    UP_RIGHT = "up+right"
+    RIGHT = "right"
+    DOWN_RIGHT = "down+right"
+    DOWN = "down"
+    DOWN_LEFT = "down+left"
+    LEFT = "left"
+    UP_LEFT = "up+left"
+
+
+@dataclass(frozen=True)
+class JoystickControl:
+    """One currently pressed joystick button or hat direction."""
+
+    kind: JoystickControlKind
+    index: int
+    direction: JoystickHatDirection | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.kind, JoystickControlKind):
+            raise ValueError("Unknown joystick control kind")
+        if self.index < 0:
+            raise ValueError("Joystick control indexes cannot be negative")
+        if (self.kind is JoystickControlKind.HAT) != (self.direction is not None):
+            raise ValueError("Only hat controls have a direction")
+        if self.direction is not None and not isinstance(
+            self.direction, JoystickHatDirection
+        ):
+            raise ValueError("Unknown joystick hat direction")
 
 
 class Controller:

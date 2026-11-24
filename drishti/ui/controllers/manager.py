@@ -12,6 +12,7 @@ from .models import (
     Controller,
     ControllerAction,
     ControllerType,
+    JoystickControl,
     JoystickController,
     KeyboardController,
 )
@@ -27,7 +28,7 @@ class ControllerManager(QObject):
     controller_disconnected = pyqtSignal(object)
     configuration_failed = pyqtSignal(str)
     joystick_axes_changed = pyqtSignal(str, object)
-    joystick_buttons_changed = pyqtSignal(str, object)
+    joystick_controls_changed = pyqtSignal(str, object)
     joystick_input_failed = pyqtSignal(str)
 
     def __init__(
@@ -59,8 +60,8 @@ class ControllerManager(QObject):
         self._sdl_input = SDLInput(self)
         self._sdl_input.devices_changed.connect(self._on_sdl_devices_changed)
         self._sdl_input.axes_changed.connect(self._on_joystick_axes_changed)
-        self._sdl_input.buttons_changed.connect(
-            self._on_joystick_buttons_changed
+        self._sdl_input.controls_changed.connect(
+            self._on_joystick_controls_changed
         )
         self._sdl_input.error_occurred.connect(self.joystick_input_failed)
         self._input_stopped = False
@@ -272,10 +273,12 @@ class ControllerManager(QObject):
         if selected is not None:
             self.joystick_axes_changed.emit(selected.id, axes)
 
-    def _on_joystick_buttons_changed(self, input_id: str, buttons: tuple[int, ...]):
+    def _on_joystick_controls_changed(
+        self, input_id: str, controls: tuple[JoystickControl, ...]
+    ):
         selected = self._selected_joystick(input_id)
         if selected is not None:
-            self.joystick_buttons_changed.emit(selected.id, buttons)
+            self.joystick_controls_changed.emit(selected.id, controls)
 
     def _selected_joystick(self, input_id: str) -> JoystickController | None:
         controller = self._controllers.get(self._input_controller_id)
