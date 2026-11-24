@@ -5,8 +5,7 @@ import math
 import time
 from typing import List, Tuple
 
-from PyQt5.QtCore import QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QFont
+from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QGroupBox,
@@ -16,8 +15,6 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -28,6 +25,7 @@ from ui.threads.discovery_thread import (
 )
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+from ui.widgets.robot_cards import DiscoveredRobotCardList, DiscoveredRobotItem
 
 
 class RobotDiscoveryWidget(QWidget):
@@ -38,6 +36,7 @@ class RobotDiscoveryWidget(QWidget):
     def __init__(self, port: int = 5555, parent=None):
         super().__init__(parent)
         self.port = port
+        self._robots: dict[str, DiscoveredRobotItem] = {}
         self.local_ip = ""
         self.discovery_thread = None
         self.scan_in_progress = False
@@ -103,17 +102,10 @@ class RobotDiscoveryWidget(QWidget):
         results_layout.setSpacing(10)
         self.status_label = QLabel("Preparando detección de red...")
 
-        self.results_table = QTableWidget(0, 4)
-        self.results_table.setHorizontalHeaderLabels(
-            ["Dirección IP", f"TCP {self.port}", "TCP 22 (SSH)", "Identificación"]
-        )
-        self.results_table.horizontalHeader().setStretchLastSection(True)
-        self.results_table.verticalHeader().setVisible(False)
-        self.results_table.setAlternatingRowColors(True)
-        self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.results_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.results_table.itemDoubleClicked.connect(self._select_robot)
-        results_layout.addWidget(self.results_table, 1)
+        self.results_cards = DiscoveredRobotCardList(self.port)
+        self.results_cards.selection_changed.connect(self._update_selection_state)
+        self.results_cards.robot_activated.connect(self._select_robot_by_address)
+        results_layout.addWidget(self.results_cards, 1)
 
         footer = QHBoxLayout()
         self.clear_button = QPushButton("Limpiar lista")
@@ -136,7 +128,6 @@ class RobotDiscoveryWidget(QWidget):
         status_layout.addWidget(self.status_label, 1)
         layout.addWidget(status_bar)
 
-        self.results_table.itemSelectionChanged.connect(self._update_selection_state)
         self.use_button.setToolTip(
             f"Solo se puede conectar desde aquí si TCP {self.port} está disponible."
         )
@@ -278,76 +269,58 @@ class RobotDiscoveryWidget(QWidget):
 
     def _show_results(self, results: List[Tuple[str, bool, bool]]):
         for address, sangamio_open, ssh_open in results:
-            row = self._find_result_row(address)
-            if row < 0:
-                row = self.results_table.rowCount()
-                self.results_table.insertRow(row)
-            self.results_table.setItem(row, 0, QTableWidgetItem(address))
-            for column, is_open in ((1, sangamio_open), (2, ssh_open)):
-                item = QTableWidgetItem()
-                item.setData(Qt.UserRole, is_open)
-                self.results_table.setItem(row, column, item)
-                indicator = QLabel("●")
-                indicator.setAlignment(Qt.AlignCenter)
-                indicator.setAttribute(Qt.WA_TransparentForMouseEvents)
-                indicator.setFont(QFont("", 18))
-                indicator.setStyleSheet(f"color: {'green' if is_open else 'red'};")
-                self.results_table.setCellWidget(row, column, indicator)
-            if sangamio_open and ssh_open:
-                identification = "SangamIO probable · SSH disponible"
-            elif sangamio_open:
-                identification = "SangamIO probable"
-            else:
-                identification = "Solo SSH disponible"
-            self.results_table.setItem(
-                row,
-                3,
-                QTableWidgetItem(identification),
+            self._robots[address] = DiscoveredRobotItem(
+                address=address,
+                sangamio_open=sangamio_open,
+                ssh_open=ssh_open,
             )
 
         if results:
             self.status_label.setText(f"Actualizados {len(results)} dispositivo(s)")
         else:
-            for row in range(self.results_table.rowCount()):
-                for column in (1, 2):
-                    item = self.results_table.item(row, column)
-                    if item is not None:
-                        item.setData(Qt.UserRole, False)
-                    indicator = self.results_table.cellWidget(row, column)
-                    if indicator is not None:
-                        indicator.setStyleSheet("color: red;")
-                self.results_table.setItem(
-                    row, 3, QTableWidgetItem("Sin puertos disponibles")
+            self._robots = {
+                address: DiscoveredRobotItem(
+                    address=address,
+                    sangamio_open=False,
+                    ssh_open=False,
                 )
+                for address in self._robots
+            }
             self.status_label.setText(f"No se encontraron dispositivos")
+        self._refresh_robot_cards()
 
-    def _find_result_row(self, address: str) -> int:
-        for row in range(self.results_table.rowCount()):
-            item = self.results_table.item(row, 0)
-            if item is not None and item.text() == address:
-                return row
-        return -1
+    def _refresh_robot_cards(self):
+        selected_keys = tuple(
+            key for key in self.results_cards.selected_keys if key in self._robots
+        )
+        robots = sorted(
+            self._robots.values(),
+            key=lambda robot: tuple(int(part) for part in robot.address.split(".")),
+        )
+        self.results_cards.set_items(robots, selected_keys=selected_keys)
+        self._update_selection_state(self.results_cards.selected_keys)
 
     def _clear_results(self):
-        self.results_table.setRowCount(0)
+        self._robots.clear()
+        self.results_cards.set_items([])
         self.use_button.setEnabled(False)
         self.status_label.setText("Lista de dispositivos limpiada.")
 
-    def _update_selection_state(self):
-        row = self.results_table.currentRow()
-        port_item = self.results_table.item(row, 1) if row >= 0 else None
-        self.use_button.setEnabled(
-            port_item is not None and bool(port_item.data(Qt.UserRole))
-        )
+    def _update_selection_state(self, selected_keys: tuple[str, ...] = ()):
+        if not selected_keys:
+            selected_keys = self.results_cards.selected_keys
+        selected = self._robots.get(selected_keys[0]) if selected_keys else None
+        self.use_button.setEnabled(selected is not None and selected.sangamio_open)
 
     def _show_error(self, message: str):
         self.status_label.setText(f"Error durante la búsqueda: {message}")
 
     def _select_robot(self, *_):
-        row = self.results_table.currentRow()
-        if row < 0:
-            return
-        if not self.results_table.item(row, 1).data(Qt.UserRole):
-            return
-        address = self.results_table.item(row, 0).text()
-        self.robot_selected.emit(address, self.port)
+        selected_keys = self.results_cards.selected_keys
+        if selected_keys:
+            self._select_robot_by_address(selected_keys[0])
+
+    def _select_robot_by_address(self, address: str):
+        robot = self._robots.get(address)
+        if robot is not None and robot.sangamio_open:
+            self.robot_selected.emit(address, self.port)

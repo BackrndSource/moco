@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 class CardSelectionMode(str, Enum):
     """Selection modes supported by :class:`AbstractCardList`."""
 
+    NONE = "none"
     SINGLE = "single"
     MULTIPLE = "multiple"
 
@@ -45,6 +46,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self,
         empty_message: str,
         selection_mode: CardSelectionMode = CardSelectionMode.SINGLE,
+        allow_empty_selection: bool = False,
         parent=None,
     ):
         if type(self) is AbstractCardList:
@@ -53,6 +55,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
             raise ValueError(f"Unknown card selection mode: {selection_mode!r}")
         super().__init__(parent)
         self._selection_mode = selection_mode
+        self._allow_empty_selection = allow_empty_selection
         self._button_group = QButtonGroup(self)
         self._button_group.setExclusive(selection_mode is CardSelectionMode.SINGLE)
         self._cards: dict[str, QAbstractButton] = {}
@@ -107,27 +110,40 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         if selected_keys is None:
             selected = (
                 {keys[0]}
-                if self._selection_mode is CardSelectionMode.SINGLE
+                if (
+                    self._selection_mode is CardSelectionMode.SINGLE
+                    and not self._allow_empty_selection
+                )
                 else set()
             )
         else:
             selected = set(selected_keys) & item_keys
+        if self._selection_mode is CardSelectionMode.NONE:
+            selected = set()
         if self._selection_mode is CardSelectionMode.SINGLE:
-            selected = {
-                next((key for key in keys if key in selected), keys[0])
-            }
+            if selected:
+                selected = {next(key for key in keys if key in selected)}
+            elif not self._allow_empty_selection:
+                selected = {keys[0]}
 
         for item, key in zip(items, keys):
             card = self._create_card(item)
-            if not isinstance(card, QAbstractButton) or not card.isCheckable():
-                raise TypeError("_create_card() must return a checkable QAbstractButton")
-            self._button_group.addButton(card)
+            if not isinstance(card, QAbstractButton):
+                raise TypeError("_create_card() must return a QAbstractButton")
+            selectable = self._selection_mode is not CardSelectionMode.NONE
+            card.setCheckable(selectable)
+            if selectable:
+                self._button_group.addButton(card)
             self._cards[key] = card
-            card.clicked.connect(
-                lambda _checked=False: self.selection_changed.emit(self.selected_keys)
-            )
+            if selectable:
+                card.clicked.connect(
+                    lambda _checked=False: self.selection_changed.emit(
+                        self.selected_keys
+                    )
+                )
             self._cards_layout.addWidget(card)
-            card.setChecked(key in selected)
+            if selectable:
+                card.setChecked(key in selected)
         self._cards_layout.addStretch(1)
         return self.selected_keys
 

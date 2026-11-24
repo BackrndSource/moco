@@ -12,6 +12,11 @@ from .controller_cards import (
     ControllerCardItem,
     ControllerCardList,
 )
+from .robot_cards import (
+    DiscoveredRobotCard,
+    DiscoveredRobotCardList,
+    DiscoveredRobotItem,
+)
 
 __all__ = [
     'Robot3DView',
@@ -25,4 +30,7 @@ __all__ = [
     'ControllerCard',
     'ControllerCardItem',
     'ControllerCardList',
+    'DiscoveredRobotCard',
+    'DiscoveredRobotCardList',
+    'DiscoveredRobotItem',
 ]

@@ -135,7 +135,7 @@ class ControllerCardList(AbstractCardList[ControllerCardItem]):
         selection_mode: CardSelectionMode = CardSelectionMode.SINGLE,
         parent=None,
     ):
-        super().__init__(empty_message, selection_mode, parent)
+        super().__init__(empty_message, selection_mode, parent=parent)
 
     def _item_key(self, item: ControllerCardItem) -> str:
         return item.key
