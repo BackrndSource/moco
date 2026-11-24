@@ -1,8 +1,8 @@
 """Reusable two-axis joystick widget."""
 
-from PyQt5.QtCore import QPointF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QSizePolicy, QWidget
 
 
 class VelocityJoystick(QWidget):
@@ -13,7 +13,11 @@ class VelocityJoystick(QWidget):
     THUMB_RADIUS = 9.0
 
     def __init__(
-        self, parent=None, size: int = 136, mouse_enabled: bool = True
+        self,
+        parent=None,
+        size: int = 136,
+        mouse_enabled: bool = True,
+        expandable: bool = False,
     ):
         if size < 42:
             raise ValueError("size must be at least 42 pixels")
@@ -22,7 +26,15 @@ class VelocityJoystick(QWidget):
         self._y = 0.0
         self._dragging = False
         self._mouse_enabled = mouse_enabled
-        self.setFixedSize(size, size)
+        self._expandable = expandable
+        self._preferred_size = size
+        if expandable:
+            self.setMinimumSize(42, 42)
+            size_policy = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            size_policy.setHeightForWidth(True)
+            self.setSizePolicy(size_policy)
+        else:
+            self.setFixedSize(size, size)
         self.setToolTip("Drag up/down for linear velocity and left/right to turn")
 
         self._update_timer = QTimer(self)
@@ -55,9 +67,10 @@ class VelocityJoystick(QWidget):
             center.x() + self._x * travel_radius,
             center.y() - self._y * travel_radius,
         )
+        thumb_radius = self._thumb_radius()
         painter.setPen(QColor("#81C784"))
         painter.setBrush(QColor("#4CAF50"))
-        painter.drawEllipse(thumb, self.THUMB_RADIUS, self.THUMB_RADIUS)
+        painter.drawEllipse(thumb, thumb_radius, thumb_radius)
 
     def mousePressEvent(self, event):
         if not self._mouse_enabled:
@@ -99,22 +112,38 @@ class VelocityJoystick(QWidget):
         radius = self._travel_radius()
         dx = position.x() - center_x
         dy = position.y() - center_y
-        distance = (dx * dx + dy * dy) ** 0.5
+        normalized_x = dx / radius
+        normalized_y = dy / radius
+        distance = (normalized_x * normalized_x + normalized_y * normalized_y) ** 0.5
 
-        if distance > radius:
-            scale = radius / distance
-            dx *= scale
-            dy *= scale
+        if distance > 1.0:
+            normalized_x /= distance
+            normalized_y /= distance
 
-        self._x = dx / radius
-        self._y = -dy / radius
+        self._x = normalized_x
+        self._y = -normalized_y
         self.update()
 
     def _track_radius(self) -> float:
-        return min(self.width(), self.height()) / 2.0 - self.TRACK_EDGE_GAP
+        return max(
+            1.0,
+            min(self.width(), self.height()) / 2.0 - self.TRACK_EDGE_GAP,
+        )
 
     def _travel_radius(self) -> float:
-        return max(1.0, self._track_radius() - self.THUMB_RADIUS)
+        return max(1.0, self._track_radius() - self._thumb_radius())
+
+    def _thumb_radius(self) -> float:
+        return max(4.0, min(self.THUMB_RADIUS, min(self.width(), self.height()) * 0.12))
+
+    def sizeHint(self):
+        return QSize(self._preferred_size, self._preferred_size)
+
+    def hasHeightForWidth(self) -> bool:
+        return self._expandable
+
+    def heightForWidth(self, width: int) -> int:
+        return width if self._expandable else self._preferred_size
 
     def _emit_position(self):
         self.position_changed.emit(self._x, self._y)

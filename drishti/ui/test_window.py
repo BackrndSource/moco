@@ -529,7 +529,7 @@ class TestWindow(QMainWindow):
             if self.controller_manager is not None
             else None
         )
-        self.control_panel.drive_control.set_mouse_joystick_enabled(
+        self.control_panel.motion_control.set_mouse_joystick_enabled(
             not isinstance(controller, JoystickController)
         )
 
@@ -552,7 +552,7 @@ class TestWindow(QMainWindow):
         self._update_direction_button_states()
         self._set_stop_source_active("controller", False)
         self._set_estop_source_active("controller", False)
-        self.control_panel.drive_control.set_joystick_position(0.0, 0.0)
+        self.control_panel.motion_control.set_joystick_position(0.0, 0.0)
         self.linear_velocity = 0.0
         self.angular_velocity = 0.0
         if was_moving and self.telemetry_thread is not None:
@@ -595,7 +595,7 @@ class TestWindow(QMainWindow):
             turn_values = [axis_value("turn")]
             if controller.axis_mapping.get("turn_secondary") is not None:
                 turn_values.append(axis_value("turn_secondary"))
-            self.control_panel.drive_control.set_joystick_position(
+            self.control_panel.motion_control.set_joystick_position(
                 max(turn_values, key=abs), axis_value("forward")
             )
             self._update_joystick_velocity(controller)
@@ -646,7 +646,7 @@ class TestWindow(QMainWindow):
             ControllerAction.SPEED_INCREASE,
             ControllerAction.SPEED_DECREASE,
         ):
-            slider = self.control_panel.drive_control.speed_slider
+            slider = self.control_panel.motion_control.speed_slider
             delta = 10 if action is ControllerAction.SPEED_INCREASE else -10
             slider.set_value(max(0, min(100, slider.value() + delta)))
 
@@ -751,7 +751,7 @@ class TestWindow(QMainWindow):
         else:
             self._estop_active_sources.discard(source)
         is_active = bool(self._estop_active_sources)
-        self.control_panel.drive_control.set_estop_active(is_active)
+        self.control_panel.motion_control.set_estop_active(is_active)
         if not was_active and is_active:
             self._stop_repeat_timer.stop()
             self._trigger_emergency_stop()
@@ -773,7 +773,7 @@ class TestWindow(QMainWindow):
             self.angular_velocity = 0.0
             self.control_panel.set_velocity(0.0, 0.0)
             return
-        drive = self.control_panel.drive_control
+        drive = self.control_panel.motion_control
         linear = 0.0
         angular = 0.0
         if ControllerAction.MOVE_FORWARD in self._active_actions:
@@ -793,7 +793,7 @@ class TestWindow(QMainWindow):
         self._send_velocity()
 
     def _update_direction_button_states(self):
-        drive = self.control_panel.drive_control
+        drive = self.control_panel.motion_control
         drive.set_direction_active(
             "forward", ControllerAction.MOVE_FORWARD in self._active_actions
         )
@@ -815,7 +815,7 @@ class TestWindow(QMainWindow):
             value = max(-1.0, min(1.0, self._joystick_axes.get(axis, 0.0)))
             return -value if action_name in controller.inverted_axes else value
 
-        drive = self.control_panel.drive_control
+        drive = self.control_panel.motion_control
         if controller.axis_mapping.get("speed") is not None:
             drive.speed_slider.set_value(round((mapped_value("speed") + 1.0) * 50.0))
 
@@ -888,7 +888,7 @@ class TestWindow(QMainWindow):
         else:
             self._stop_active_sources.discard(source)
         is_active = bool(self._stop_active_sources)
-        self.control_panel.drive_control.set_stop_active(is_active)
+        self.control_panel.motion_control.set_stop_active(is_active)
 
         if not was_active and is_active:
             if not self._estop_active_sources:
@@ -926,9 +926,9 @@ class TestWindow(QMainWindow):
         self.control_panel.set_motor_enabled(False)
         self.control_panel.set_velocity(0.0, 0.0)
         if clear_stop_indicators:
-            self.control_panel.drive_control.set_stop_active(False)
-            self.control_panel.drive_control.set_estop_active(False)
-        self.control_panel.drive_control.set_joystick_position(0.0, 0.0)
+            self.control_panel.motion_control.set_stop_active(False)
+            self.control_panel.motion_control.set_estop_active(False)
+        self.control_panel.motion_control.set_joystick_position(0.0, 0.0)
         self.control_panel.set_lidar_enabled(False)
         self.control_panel.set_actuator_state("vacuum", False, 0)
         self.control_panel.set_actuator_state("main_brush", False, 0)

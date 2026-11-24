@@ -17,17 +17,14 @@ from PyQt5.QtWidgets import (
     QLabel,
     QSlider,
     QPushButton,
-    QGridLayout,
     QSpinBox,
     QScrollArea,
-    QSizePolicy,
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer
 
 from .collapsible_group import CollapsibleGroup
 from .compact_actuator import CompactActuatorRow
-from .value_slider import ValueSlider
-from .velocity_joystick import VelocityJoystick
+from .motion_control import MotionControlWidget
 
 
 class LidarControl(QWidget):
@@ -224,258 +221,6 @@ class PowerControl(QWidget):
         )
 
 
-class DriveControl(QWidget):
-    """Manual directional controls, E-Stop, and speed slider."""
-
-    control_action_changed = pyqtSignal(str, bool)
-    joystick_input = pyqtSignal(float, float)
-
-    # Speed limits for manual control
-    MAX_LINEAR_VELOCITY = 5.0  # m/s
-    MAX_ANGULAR_VELOCITY = 5.0  # rad/s (~57 deg/s)
-    DEFAULT_SPEED_PERCENT = 50  # Default slider position (50%)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.speed_percent = self.DEFAULT_SPEED_PERCENT  # 0-100%
-        self.motor_enabled = False
-        self.mouse_joystick = None
-        self._setup_ui()
-
-    def _setup_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-
-        # Top row: directional buttons on the left, joystick on the right
-        top_row = QHBoxLayout()
-        top_row.setSpacing(6)
-
-        # Arrow buttons grid (left side)
-        arrow_widget = QWidget()
-        grid = QGridLayout(arrow_widget)
-        grid.setSpacing(2)
-        grid.setContentsMargins(0, 0, 0, 0)
-
-        btn_style = """
-            QPushButton {
-                background-color: #555;
-                color: #e0e0e0;
-                border: none;
-                border-radius: 3px;
-            }
-            QPushButton:hover { background-color: #666; }
-            QPushButton:pressed { background-color: #4CAF50; }
-        """
-
-        self.btn_forward = QPushButton("▲")
-        self.btn_forward.setFixedSize(36, 36)
-        self.btn_forward.setStyleSheet(btn_style)
-        self.btn_forward.pressed.connect(
-            lambda: self.control_action_changed.emit("move_forward", True)
-        )
-        self.btn_forward.released.connect(
-            lambda: self.control_action_changed.emit("move_forward", False)
-        )
-        grid.addWidget(self.btn_forward, 0, 1)
-
-        self.btn_left = QPushButton("◀")
-        self.btn_left.setFixedSize(36, 36)
-        self.btn_left.setStyleSheet(btn_style)
-        self.btn_left.pressed.connect(
-            lambda: self.control_action_changed.emit("turn_left", True)
-        )
-        self.btn_left.released.connect(
-            lambda: self.control_action_changed.emit("turn_left", False)
-        )
-        grid.addWidget(self.btn_left, 1, 0)
-
-        self.btn_backward = QPushButton("▼")
-        self.btn_backward.setFixedSize(36, 36)
-        self.btn_backward.setStyleSheet(btn_style)
-        self.btn_backward.pressed.connect(
-            lambda: self.control_action_changed.emit("move_backward", True)
-        )
-        self.btn_backward.released.connect(
-            lambda: self.control_action_changed.emit("move_backward", False)
-        )
-        grid.addWidget(self.btn_backward, 1, 1)
-
-        self.btn_right = QPushButton("▶")
-        self.btn_right.setFixedSize(36, 36)
-        self.btn_right.setStyleSheet(btn_style)
-        self.btn_right.pressed.connect(
-            lambda: self.control_action_changed.emit("turn_right", True)
-        )
-        self.btn_right.released.connect(
-            lambda: self.control_action_changed.emit("turn_right", False)
-        )
-        grid.addWidget(self.btn_right, 1, 2)
-
-        top_row.addWidget(arrow_widget, 0, Qt.AlignVCenter)
-
-        self.mouse_joystick = VelocityJoystick(size=104)
-        self.mouse_joystick.setToolTip(
-            "Arrastra para controlar el movimiento. El eje Y avanza y el eje X gira."
-        )
-        self.mouse_joystick.position_changed.connect(self._on_mouse_joystick_position)
-        top_row.addWidget(self.mouse_joystick, 0, Qt.AlignVCenter)
-        top_row.addStretch()
-        layout.addLayout(top_row)
-
-        self.speed_slider = ValueSlider(
-            label="Velocidad",
-            minimum=0,
-            maximum=100,
-            initial_value=self.DEFAULT_SPEED_PERCENT,
-            step=1,
-            page_step=10,
-            tick_interval=10,
-            suffix="%",
-        )
-        self.speed_slider.value_changed.connect(self._on_speed_changed)
-        layout.addWidget(self.speed_slider)
-
-        buttons_row = QHBoxLayout()
-        buttons_row.setSpacing(5)
-
-        self.motor_toggle = QPushButton("OFF")
-        self.motor_toggle.setCheckable(True)
-        self.motor_toggle.setFixedHeight(28)
-        self.motor_toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.motor_toggle.clicked.connect(
-            lambda enabled: self.control_action_changed.emit("motor_toggle", enabled)
-        )
-        self._update_motor_style()
-        buttons_row.addWidget(self.motor_toggle)
-
-        # Simple stop and emergency stop buttons
-        self.stop_btn = QPushButton("STOP")
-        self.stop_btn.setFixedHeight(28)
-        self.stop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.stop_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #666;
-                color: white;
-                font-weight: bold;
-                border: 2px solid #555;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #777; }
-            QPushButton:pressed, QPushButton[controllerActive="true"] {
-                background-color: #999;
-                border-color: #bbb;
-            }
-        """)
-        self.stop_btn.pressed.connect(
-            lambda: self.control_action_changed.emit("stop", True)
-        )
-        self.stop_btn.released.connect(
-            lambda: self.control_action_changed.emit("stop", False)
-        )
-        buttons_row.addWidget(self.stop_btn)
-
-        self.estop_btn = QPushButton("E-STOP")
-        self.estop_btn.setFixedHeight(28)
-        self.estop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.estop_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #d32f2f;
-                color: white;
-                font-weight: bold;
-                border: 2px solid #b71c1c;
-                border-radius: 4px;
-            }
-            QPushButton:hover { background-color: #f44336; }
-            QPushButton:pressed, QPushButton[controllerActive="true"] {
-                background-color: #b71c1c;
-                border-color: #ff8a80;
-            }
-        """)
-        self.estop_btn.pressed.connect(self._on_estop)
-        self.estop_btn.released.connect(
-            lambda: self.control_action_changed.emit("emergency_stop", False)
-        )
-        buttons_row.addWidget(self.estop_btn)
-        layout.addLayout(buttons_row)
-
-    def _on_speed_changed(self, value):
-        """Handle speed slider changes; value is a percentage from 0 to 100."""
-        self.speed_percent = value
-
-    def _on_mouse_joystick_position(self, turn: float, forward: float):
-        self.joystick_input.emit(turn, forward)
-
-    def set_mouse_joystick_enabled(self, enabled: bool):
-        self.mouse_joystick.set_mouse_enabled(enabled)
-        if not enabled:
-            self.mouse_joystick.set_position(0.0, 0.0)
-
-    def set_joystick_position(self, turn: float, forward: float):
-        self.mouse_joystick.set_position(turn, forward)
-
-    def set_direction_active(self, direction: str, active: bool):
-        button = {
-            "forward": self.btn_forward,
-            "backward": self.btn_backward,
-            "left": self.btn_left,
-            "right": self.btn_right,
-        }.get(direction)
-        if button is not None:
-            button.setDown(active)
-
-    def set_stop_active(self, active: bool):
-        self._set_controller_active(self.stop_btn, active)
-
-    def set_estop_active(self, active: bool):
-        self._set_controller_active(self.estop_btn, active)
-
-    @staticmethod
-    def _set_controller_active(button: QPushButton, active: bool):
-        button.setProperty("controllerActive", "true" if active else "false")
-        button.style().unpolish(button)
-        button.style().polish(button)
-        button.update()
-
-    def _get_linear_speed(self):
-        """Get current linear speed based on slider percentage."""
-        return self.MAX_LINEAR_VELOCITY * self.speed_percent / 100.0
-
-    def _get_angular_speed(self):
-        """Get current angular speed based on slider percentage."""
-        return self.MAX_ANGULAR_VELOCITY * self.speed_percent / 100.0
-
-    def _update_motor_style(self):
-        if self.motor_enabled:
-            self.motor_toggle.setText("ON")
-            self.motor_toggle.setStyleSheet(
-                "background-color: #4CAF50; color: white; font-weight: bold; "
-                "border: 2px solid #388e3c; border-radius: 4px;"
-            )
-        else:
-            self.motor_toggle.setText("OFF")
-            self.motor_toggle.setStyleSheet(
-                "background-color: #555; color: #ccc; font-weight: bold; "
-                "border: 2px solid #444; border-radius: 4px;"
-            )
-
-    def _on_estop(self):
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.control_action_changed.emit("emergency_stop", True)
-
-    def set_motor_enabled(self, enabled: bool):
-        self.motor_enabled = enabled
-        self.motor_toggle.setChecked(enabled)
-        self._update_motor_style()
-
-    def set_velocity(self, linear: float, angular: float):
-        self.linear_velocity = linear
-        self.angular_velocity = angular
-
-
 class ControlPanel(QWidget):
     """Control panel with collapsible groups."""
 
@@ -513,10 +258,10 @@ class ControlPanel(QWidget):
 
         # === Motion Control (TOP) ===
         self.motion_group = CollapsibleGroup("Motion Control")
-        self.drive_control = DriveControl()
-        self.drive_control.control_action_changed.connect(self.action_requested.emit)
-        self.drive_control.joystick_input.connect(self.joystick_input.emit)
-        self.motion_group.add_widget(self.drive_control)
+        self.motion_control = MotionControlWidget()
+        self.motion_control.control_action_changed.connect(self.action_requested.emit)
+        self.motion_control.joystick_input.connect(self.joystick_input.emit)
+        self.motion_group.add_widget(self.motion_control)
         layout.addWidget(self.motion_group)
 
         # === Cleaning Systems ===
@@ -607,10 +352,10 @@ class ControlPanel(QWidget):
         self.lidar_control.set_enabled(enabled)
 
     def set_motor_enabled(self, enabled: bool):
-        self.drive_control.set_motor_enabled(enabled)
+        self.motion_control.set_motor_enabled(enabled)
 
     def set_velocity(self, linear: float, angular: float):
-        self.drive_control.set_velocity(linear, angular)
+        self.motion_control.set_velocity(linear, angular)
 
     def set_actuator_state(self, actuator_id: str, enabled: bool, speed: int = 100):
         self.actuator_row.set_actuator_state(actuator_id, enabled, speed)
