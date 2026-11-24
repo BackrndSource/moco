@@ -8,7 +8,7 @@ Connects to SangamIO for telemetry and controls.
 import ipaddress
 import json
 
-from PyQt5.QtCore import Qt, pyqtSlot, QEvent, pyqtSignal, QTimer
+from PyQt5.QtCore import Qt, pyqtSlot, QEvent, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
@@ -58,15 +58,10 @@ class TestWindow(QMainWindow):
         self.robot_manager = robot_manager
         self.controller_manager = controller_manager
         self.controller_id = "system:keyboard"
-        self._active_actions: set[ControllerAction] = set()
-        self._action_sources: dict[ControllerAction, set[str]] = {}
-        self._estop_active_sources: set[str] = set()
-        self._analog_velocity_input = (0.0, 0.0)
         self._keyboard_actions_by_key: dict[int, set[ControllerAction]] = {}
         self._keyboard_action_counts: dict[ControllerAction, int] = {}
         self._joystick_actions: set[ControllerAction] = set()
         self._joystick_axes: dict[str, float] = {}
-        self._stop_active_sources: set[str] = set()
         self.robot_ip = None
         self.port = port
         self.log_raw_packets = log_raw_packets
@@ -75,15 +70,6 @@ class TestWindow(QMainWindow):
         self.side_brush_enabled = False
         self.main_brush_enabled = False
         self.vacuum_enabled = False
-
-        self._stop_repeat_timer = QTimer(self)
-        self._stop_repeat_timer.setInterval(100)
-        self._stop_repeat_timer.timeout.connect(self._send_stop_command)
-
-        # Drive control state
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.motor_enabled = False
 
         # Initialize UI
         self.setWindowTitle("Drishti Test")
@@ -213,8 +199,13 @@ class TestWindow(QMainWindow):
         self.control_panel = ControlPanel()
         self.control_panel.setStyleSheet("background-color: #2d2d2d;")
         self.control_panel.command_requested.connect(self._on_panel_command)
-        self.control_panel.action_requested.connect(self._on_panel_action)
-        self.control_panel.joystick_input.connect(self._on_panel_joystick_input)
+        self.control_panel.velocity_command.connect(self._on_motion_velocity)
+        self.control_panel.motor_command_requested.connect(
+            self._send_drive_motor_command
+        )
+        self.control_panel.emergency_stop_requested.connect(
+            self._trigger_emergency_stop
+        )
         self._sync_mouse_joystick_mode()
         content_layout.addWidget(self.control_panel, 0)  # Stretch factor 0 (fixed)
 
@@ -363,15 +354,17 @@ class TestWindow(QMainWindow):
             return
         if component_id == "drive":
             if action_type == "Reset":
-                self._trigger_emergency_stop()
-                self.status_bar.showMessage("E-STOP", 2000)
+                drive = self.control_panel.motion_control
+                drive.set_input_action(
+                    ControllerAction.EMERGENCY_STOP, "panel-command", True
+                )
+                drive.set_input_action(
+                    ControllerAction.EMERGENCY_STOP, "panel-command", False
+                )
             elif action_type in ("Enable", "Disable"):
                 self._set_motor_enabled(action_type == "Enable")
             elif action_type == "Configure":
-                config = action.get("config", {})
-                linear = config.get("linear", {}).get("F32", 0.0)
-                angular = config.get("angular", {}).get("F32", 0.0)
-                self._set_velocity(linear, angular)
+                self._send_command(command)
             return
         if component_id == "lidar":
             self._set_lidar_enabled(action_type == "Enable")
@@ -385,19 +378,11 @@ class TestWindow(QMainWindow):
             return
         self._send_command(command)
 
-    def _on_panel_action(self, action_name: str, active: bool):
-        try:
-            action = ControllerAction(action_name)
-        except ValueError:
-            logger.warning("Ignoring unknown control panel action: %s", action_name)
-            return
-        if action is ControllerAction.MOTOR_TOGGLE:
-            self._set_motor_enabled(active)
-            return
-        self._perform_controller_action(action, active, source="panel")
+    def _on_motion_velocity(self, linear: float, angular: float):
+        self._send_velocity(float(linear), float(angular))
 
-    def _on_panel_joystick_input(self, turn: float, forward: float):
-        self._set_analog_velocity(turn, forward)
+    def _send_drive_motor_command(self, enabled: bool):
+        self._send_component_state("drive", enabled)
 
     @pyqtSlot(bool, str)
     def _on_connection_status(self, connected: bool, message: str):
@@ -467,7 +452,9 @@ class TestWindow(QMainWindow):
                 active_count = self._keyboard_action_counts.get(action, 0)
                 self._keyboard_action_counts[action] = active_count + 1
                 if active_count == 0:
-                    self._perform_controller_action(action, True)
+                    self._perform_controller_action(
+                        action, True, source=self._controller_input_source()
+                    )
             return bool(actions_for_key)
         else:
             if event.isAutoRepeat():
@@ -477,7 +464,9 @@ class TestWindow(QMainWindow):
                 active_count = self._keyboard_action_counts.get(action, 0)
                 if active_count <= 1:
                     self._keyboard_action_counts.pop(action, None)
-                    self._perform_controller_action(action, False)
+                    self._perform_controller_action(
+                        action, False, source=self._controller_input_source()
+                    )
                 else:
                     self._keyboard_action_counts[action] = active_count - 1
             return bool(actions)
@@ -507,8 +496,8 @@ class TestWindow(QMainWindow):
         self.controller_selector.setCurrentIndex(index)
         self.controller_selector.blockSignals(False)
         if self.controller_id != selected_id:
+            self._clear_controller_input_state(self.controller_id)
             self.controller_id = selected_id
-            self._clear_controller_input_state()
             self.controller_selection_changed.emit(selected_id)
         self._sync_mouse_joystick_mode()
 
@@ -516,8 +505,8 @@ class TestWindow(QMainWindow):
         selected_id = self.controller_selector.currentData()
         if not selected_id or selected_id == self.controller_id:
             return
+        self._clear_controller_input_state(self.controller_id)
         self.controller_id = selected_id
-        self._clear_controller_input_state()
         self._sync_mouse_joystick_mode()
         self.controller_selection_changed.emit(selected_id)
 
@@ -533,32 +522,18 @@ class TestWindow(QMainWindow):
             not isinstance(controller, JoystickController)
         )
 
-    def _clear_controller_input_state(self):
-        was_moving = bool(self._active_actions) or bool(
-            self.linear_velocity or self.angular_velocity
-        )
-        for action in (
-            ControllerAction.MOVE_FORWARD,
-            ControllerAction.MOVE_BACKWARD,
-            ControllerAction.TURN_LEFT,
-            ControllerAction.TURN_RIGHT,
-        ):
-            self._set_action_source(action, "controller", False)
+    def _controller_input_source(self, controller_id: str | None = None) -> str:
+        return f"controller:{controller_id or self.controller_id}"
+
+    def _clear_controller_input_state(self, controller_id: str | None = None):
+        source = self._controller_input_source(controller_id)
+        if hasattr(self, "control_panel"):
+            self.control_panel.motion_control.clear_input_source(source)
         self._keyboard_actions_by_key.clear()
         self._keyboard_action_counts.clear()
         self._joystick_actions.clear()
         self._joystick_axes.clear()
-        self._analog_velocity_input = (0.0, 0.0)
-        self._update_direction_button_states()
-        self._set_stop_source_active("controller", False)
-        self._set_estop_source_active("controller", False)
         self.control_panel.motion_control.set_joystick_position(0.0, 0.0)
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        if was_moving and self.telemetry_thread is not None:
-            self._send_velocity()
-        else:
-            self.control_panel.set_velocity(0.0, 0.0)
 
     def _on_joystick_controls_changed(self, controller_id: str, controls):
         if controller_id != self.controller_id or self.controller_manager is None:
@@ -572,57 +547,31 @@ class TestWindow(QMainWindow):
             for action, bindings in controller.action_bindings.items()
             if any(control in pressed_controls for control in bindings)
         }
+        source = self._controller_input_source(controller_id)
         for action in self._joystick_actions - actions:
-            self._perform_controller_action(action, False)
+            self._perform_controller_action(action, False, source=source)
         for action in actions - self._joystick_actions:
-            self._perform_controller_action(action, True)
+            self._perform_controller_action(action, True, source=source)
         self._joystick_actions = actions
 
     def _on_joystick_axes_changed(self, controller_id: str, axes: dict):
         if controller_id != self.controller_id or self.controller_manager is None:
             return
-        self._joystick_axes = axes
+        self._joystick_axes = dict(axes)
         controller = self.controller_manager.get_controller(controller_id)
         if isinstance(controller, JoystickController):
-
-            def axis_value(action_name: str) -> float:
-                axis = controller.axis_mapping.get(action_name)
-                if axis is None:
-                    return 0.0
-                value = max(-1.0, min(1.0, axes.get(axis, 0.0)))
-                return -value if action_name in controller.inverted_axes else value
-
-            turn_values = [axis_value("turn")]
-            if controller.axis_mapping.get("turn_secondary") is not None:
-                turn_values.append(axis_value("turn_secondary"))
-            self.control_panel.motion_control.set_joystick_position(
-                max(turn_values, key=abs), axis_value("forward")
-            )
             self._update_joystick_velocity(controller)
 
     def _perform_controller_action(
-        self, action: ControllerAction, pressed: bool, source: str = "controller"
+        self, action: ControllerAction, pressed: bool, source: str
     ):
-        movement_actions = {
-            ControllerAction.MOVE_FORWARD,
-            ControllerAction.MOVE_BACKWARD,
-            ControllerAction.TURN_LEFT,
-            ControllerAction.TURN_RIGHT,
-        }
-        if action in movement_actions:
-            self._set_action_source(action, source, pressed)
-            return
-        if action is ControllerAction.STOP:
-            self._set_stop_source_active(source, pressed)
-            return
-        if action is ControllerAction.EMERGENCY_STOP:
-            self._set_estop_source_active(source, pressed)
+        if self.control_panel.motion_control.set_input_action(
+            action, source, pressed
+        ):
             return
         if not pressed:
             return
-        if action is ControllerAction.MOTOR_TOGGLE:
-            self._set_motor_enabled(not self.motor_enabled)
-        elif action is ControllerAction.LIDAR_TOGGLE:
+        if action is ControllerAction.LIDAR_TOGGLE:
             self._set_lidar_enabled(not self.lidar_enabled)
         elif action in (
             ControllerAction.VACUUM_TOGGLE,
@@ -695,119 +644,11 @@ class TestWindow(QMainWindow):
             {"type": "ComponentControl", "id": component_id, "action": action}
         )
 
-    def _set_action_source(self, action: ControllerAction, source: str, active: bool):
-        sources = self._action_sources.setdefault(action, set())
-        was_active = bool(sources)
-        if active:
-            sources.add(source)
-        else:
-            sources.discard(source)
-        is_active = bool(sources)
-        if not sources:
-            self._action_sources.pop(action, None)
-        if was_active == is_active:
-            return
-        if is_active:
-            self._active_actions.add(action)
-        else:
-            self._active_actions.discard(action)
-        self._update_direction_button_states()
-        self._update_velocity_from_actions()
-
     def _set_motor_enabled(self, enabled: bool):
-        if enabled and self._stop_active_sources:
-            enabled = False
-        if not enabled:
-            for action in (
-                ControllerAction.MOVE_FORWARD,
-                ControllerAction.MOVE_BACKWARD,
-                ControllerAction.TURN_LEFT,
-                ControllerAction.TURN_RIGHT,
-            ):
-                self._action_sources.pop(action, None)
-                self._active_actions.discard(action)
-            self._update_direction_button_states()
-            self.linear_velocity = 0.0
-            self.angular_velocity = 0.0
-            self._send_velocity()
-        self.motor_enabled = enabled
-        self.control_panel.set_motor_enabled(enabled)
-        self._send_component_state("drive", enabled)
-        if enabled:
-            controller = (
-                self.controller_manager.get_controller(self.controller_id)
-                if self.controller_manager is not None
-                else None
-            )
-            if isinstance(controller, JoystickController):
-                self._update_joystick_velocity(controller)
-            else:
-                self._update_velocity_from_actions()
-
-    def _set_estop_source_active(self, source: str, active: bool):
-        was_active = bool(self._estop_active_sources)
-        if active:
-            self._estop_active_sources.add(source)
-        else:
-            self._estop_active_sources.discard(source)
-        is_active = bool(self._estop_active_sources)
-        self.control_panel.motion_control.set_estop_active(is_active)
-        if not was_active and is_active:
-            self._stop_repeat_timer.stop()
-            self._trigger_emergency_stop()
-        elif was_active and not is_active:
-            if self._stop_active_sources:
-                self._send_stop_command()
-                self._stop_repeat_timer.start()
-            else:
-                self._resolve_movement()
-
-    def _update_velocity_from_actions(self):
-        self._resolve_movement()
-
-    def _resolve_movement(self):
-        if self._stop_active_sources or self._estop_active_sources:
-            return
-        if not self.motor_enabled:
-            self.linear_velocity = 0.0
-            self.angular_velocity = 0.0
-            self.control_panel.set_velocity(0.0, 0.0)
-            return
-        drive = self.control_panel.motion_control
-        linear = 0.0
-        angular = 0.0
-        if ControllerAction.MOVE_FORWARD in self._active_actions:
-            linear += drive._get_linear_speed()
-        if ControllerAction.MOVE_BACKWARD in self._active_actions:
-            linear -= drive._get_linear_speed()
-        if ControllerAction.TURN_LEFT in self._active_actions:
-            angular += drive._get_angular_speed()
-        if ControllerAction.TURN_RIGHT in self._active_actions:
-            angular -= drive._get_angular_speed()
-        if not self._active_actions:
-            turn, forward = self._analog_velocity_input
-            linear = forward * drive._get_linear_speed()
-            angular = -turn * drive._get_angular_speed()
-        self.linear_velocity = linear
-        self.angular_velocity = angular
-        self._send_velocity()
-
-    def _update_direction_button_states(self):
-        drive = self.control_panel.motion_control
-        drive.set_direction_active(
-            "forward", ControllerAction.MOVE_FORWARD in self._active_actions
-        )
-        drive.set_direction_active(
-            "backward", ControllerAction.MOVE_BACKWARD in self._active_actions
-        )
-        drive.set_direction_active(
-            "left", ControllerAction.TURN_LEFT in self._active_actions
-        )
-        drive.set_direction_active(
-            "right", ControllerAction.TURN_RIGHT in self._active_actions
-        )
+        self.control_panel.motion_control.set_motor_enabled(enabled)
 
     def _update_joystick_velocity(self, controller: JoystickController):
+        """Update the joystick's configured speed input, even while motors are off."""
         def mapped_value(action_name: str) -> float:
             axis = controller.axis_mapping.get(action_name)
             if axis is None:
@@ -818,24 +659,17 @@ class TestWindow(QMainWindow):
         drive = self.control_panel.motion_control
         if controller.axis_mapping.get("speed") is not None:
             drive.speed_slider.set_value(round((mapped_value("speed") + 1.0) * 50.0))
-
-        # The speed control is a setting, so keep it adjustable even while the
-        # motors are off. The motor toggle only gates movement commands.
-        if not self.motor_enabled:
-            return
-
         turns = [mapped_value("turn")]
         if controller.axis_mapping.get("turn_secondary") is not None:
             turns.append(mapped_value("turn_secondary"))
-        self._set_analog_velocity(max(turns, key=abs), mapped_value("forward"))
+        turn = max(turns, key=abs)
+        forward = mapped_value("forward")
+        drive.set_joystick_position(turn, forward)
+        drive.set_controller_joystick_input(
+            self._controller_input_source(controller.id), turn, forward
+        )
 
-    def _set_analog_velocity(self, turn: float, forward: float):
-        self._analog_velocity_input = (turn, forward)
-        if self._active_actions:
-            return
-        self._resolve_movement()
-
-    def _send_velocity(self):
+    def _send_velocity(self, linear: float, angular: float):
         """Send current velocity to robot using ComponentControl protocol."""
         command = {
             "type": "ComponentControl",
@@ -843,15 +677,14 @@ class TestWindow(QMainWindow):
             "action": {
                 "type": "Configure",
                 "config": {
-                    "linear": {"F32": self.linear_velocity},
-                    "angular": {"F32": self.angular_velocity},
+                    "linear": {"F32": linear},
+                    "angular": {"F32": angular},
                 },
             },
         }
         self._send_command(command)
-        self.control_panel.set_velocity(self.linear_velocity, self.angular_velocity)
         logger.debug(
-            f"Velocity: linear={self.linear_velocity:.2f}, angular={self.angular_velocity:.2f}"
+            f"Velocity: linear={linear:.2f}, angular={angular:.2f}"
         )
 
     def _send_command(self, command: dict):
@@ -867,68 +700,23 @@ class TestWindow(QMainWindow):
             self.status_bar.showMessage("Command failed: no connection", 3000)
 
     def _trigger_emergency_stop(self):
-        """Reset the drive before a disconnect or on the emergency-stop key."""
+        """Send the robot's emergency reset command for this motion panel."""
         self._send_command(
             {"type": "ComponentControl", "id": "drive", "action": {"type": "Reset"}}
         )
-        self._set_motors_off(clear_stop_indicators=False)
+        self.status_bar.showMessage("E-STOP", 2000)
 
-    def _send_stop_command(self):
-        """Send zero velocity while any STOP source remains pressed."""
-        if not self._stop_active_sources or self._estop_active_sources:
-            return
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self._send_velocity()
-
-    def _set_stop_source_active(self, source: str, active: bool):
-        was_active = bool(self._stop_active_sources)
-        if active:
-            self._stop_active_sources.add(source)
-        else:
-            self._stop_active_sources.discard(source)
-        is_active = bool(self._stop_active_sources)
-        self.control_panel.motion_control.set_stop_active(is_active)
-
-        if not was_active and is_active:
-            if not self._estop_active_sources:
-                self._send_stop_command()
-                self._stop_repeat_timer.start()
-        elif was_active and not is_active:
-            self._stop_repeat_timer.stop()
-            self._resolve_movement()
-
-    def _set_velocity(self, linear: float, angular: float):
-        self.linear_velocity = float(linear)
-        self.angular_velocity = float(angular)
-        self._send_velocity()
-
-    def _set_motors_off(self, clear_stop_indicators: bool = True):
-        """Clear motor and actuator state in both the model and visible controls."""
-        self._stop_repeat_timer.stop()
-        self._analog_velocity_input = (0.0, 0.0)
-        self._active_actions.clear()
-        if clear_stop_indicators:
-            self._stop_active_sources.clear()
-            self._action_sources.clear()
-            self._estop_active_sources.clear()
-            self._keyboard_actions_by_key.clear()
-            self._keyboard_action_counts.clear()
-            self._joystick_actions.clear()
-        self._update_direction_button_states()
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.motor_enabled = False
+    def _set_motors_off(self):
+        """Reset panel state after disconnecting its robot."""
+        self.control_panel.motion_control.reset()
+        self._keyboard_actions_by_key.clear()
+        self._keyboard_action_counts.clear()
+        self._joystick_actions.clear()
+        self._joystick_axes.clear()
         self.lidar_enabled = False
         self.vacuum_enabled = False
         self.main_brush_enabled = False
         self.side_brush_enabled = False
-        self.control_panel.set_motor_enabled(False)
-        self.control_panel.set_velocity(0.0, 0.0)
-        if clear_stop_indicators:
-            self.control_panel.motion_control.set_stop_active(False)
-            self.control_panel.motion_control.set_estop_active(False)
-        self.control_panel.motion_control.set_joystick_position(0.0, 0.0)
         self.control_panel.set_lidar_enabled(False)
         self.control_panel.set_actuator_state("vacuum", False, 0)
         self.control_panel.set_actuator_state("main_brush", False, 0)

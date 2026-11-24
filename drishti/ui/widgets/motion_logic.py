@@ -1,0 +1,258 @@
+"""Per-robot motion priority and safety behavior shared by motion panels."""
+
+from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+
+from ..controllers.models import ControllerAction
+
+
+class MotionControlLogic(QObject):
+    """Resolve movement inputs and stop actions for one robot target.
+
+    Create one instance per robot control panel. Inputs are keyed by source so
+    releasing one keyboard, controller, or panel input cannot cancel another.
+    """
+
+    velocity_changed = pyqtSignal(float, float)
+    motor_state_changed = pyqtSignal(bool)
+    motor_command_requested = pyqtSignal(bool)
+    emergency_stop_requested = pyqtSignal()
+    direction_state_changed = pyqtSignal(str, bool)
+    stop_state_changed = pyqtSignal(bool)
+    emergency_stop_state_changed = pyqtSignal(bool)
+
+    MOVEMENT_ACTIONS = (
+        ControllerAction.MOVE_FORWARD,
+        ControllerAction.MOVE_BACKWARD,
+        ControllerAction.TURN_LEFT,
+        ControllerAction.TURN_RIGHT,
+    )
+    MAX_LINEAR_VELOCITY = 5.0
+    MAX_ANGULAR_VELOCITY = 5.0
+    DEFAULT_SPEED_PERCENT = 50
+    DEFAULT_STOP_REPEAT_INTERVAL_MS = 100
+
+    def __init__(
+        self,
+        parent=None,
+        stop_repeat_interval_ms: int = DEFAULT_STOP_REPEAT_INTERVAL_MS,
+    ):
+        if stop_repeat_interval_ms <= 0:
+            raise ValueError("stop_repeat_interval_ms must be greater than zero")
+        super().__init__(parent)
+        self.motor_enabled = False
+        self.speed_percent = self.DEFAULT_SPEED_PERCENT
+        self._action_sources: dict[ControllerAction, set[str]] = {}
+        self._stop_sources: set[str] = set()
+        self._emergency_stop_sources: set[str] = set()
+        self._joystick_inputs: dict[str, tuple[int, float, float]] = {}
+        self._input_order = 0
+        self._velocity = (0.0, 0.0)
+
+        self._stop_timer = QTimer(self)
+        self._stop_timer.setInterval(stop_repeat_interval_ms)
+        self._stop_timer.timeout.connect(self._send_repeated_stop)
+
+    @property
+    def velocity(self) -> tuple[float, float]:
+        return self._velocity
+
+    def set_action(self, action: ControllerAction | str, source: str, pressed: bool):
+        """Apply a digital controller or panel action from a named source."""
+        source = str(source).strip()
+        if not source:
+            return False
+        try:
+            action = ControllerAction(action)
+        except (TypeError, ValueError):
+            return False
+
+        if action in self.MOVEMENT_ACTIONS:
+            if self._emergency_stop_sources:
+                return True
+            sources = self._action_sources.setdefault(action, set())
+            was_active = bool(sources)
+            if pressed:
+                sources.add(source)
+            else:
+                sources.discard(source)
+            is_active = bool(sources)
+            if not sources:
+                self._action_sources.pop(action, None)
+            if was_active != is_active:
+                self.direction_state_changed.emit(action.value, is_active)
+                self._resolve_movement()
+            return True
+
+        if action is ControllerAction.STOP:
+            self._set_source_state(
+                self._stop_sources, source, pressed, self.stop_state_changed,
+                self._on_stop_state_changed,
+            )
+            return True
+
+        if action is ControllerAction.EMERGENCY_STOP:
+            self._set_source_state(
+                self._emergency_stop_sources,
+                source,
+                pressed,
+                self.emergency_stop_state_changed,
+                self._on_emergency_stop_state_changed,
+            )
+            return True
+
+        if action is ControllerAction.MOTOR_TOGGLE and pressed:
+            self.set_motor_enabled(not self.motor_enabled)
+            return True
+        return False
+
+    def _set_source_state(self, sources, source, pressed, state_signal, on_change):
+        was_active = bool(sources)
+        if pressed:
+            sources.add(source)
+        else:
+            sources.discard(source)
+        is_active = bool(sources)
+        if was_active != is_active:
+            state_signal.emit(is_active)
+            on_change(is_active)
+
+    def _on_stop_state_changed(self, active: bool):
+        if active:
+            if not self._emergency_stop_sources:
+                self._emit_velocity(0.0, 0.0, force=True)
+                self._stop_timer.start()
+        else:
+            self._stop_timer.stop()
+            self._resolve_movement()
+
+    def _on_emergency_stop_state_changed(self, active: bool):
+        if active:
+            self._stop_timer.stop()
+            self._clear_directions()
+            self._joystick_inputs.clear()
+            if self.motor_enabled:
+                self.motor_enabled = False
+                self.motor_state_changed.emit(False)
+            self._emit_velocity(0.0, 0.0, force=True)
+            self.emergency_stop_requested.emit()
+        elif self._stop_sources:
+            self._emit_velocity(0.0, 0.0, force=True)
+            self._stop_timer.start()
+
+    def _send_repeated_stop(self):
+        if self._stop_sources and not self._emergency_stop_sources:
+            self._emit_velocity(0.0, 0.0, force=True)
+
+    def set_joystick_input(self, source: str, turn: float, forward: float):
+        """Store normalized analog movement; digital directions take priority."""
+        source = str(source).strip()
+        if not source or self._emergency_stop_sources:
+            return
+        self._input_order += 1
+        turn = max(-1.0, min(1.0, float(turn)))
+        forward = max(-1.0, min(1.0, float(forward)))
+        self._joystick_inputs[source] = (self._input_order, turn, forward)
+        self._resolve_movement()
+
+    def clear_input_source(self, source: str):
+        """Release every action and analog input owned by one source."""
+        source = str(source).strip()
+        if not source:
+            return
+        for action in self.MOVEMENT_ACTIONS:
+            sources = self._action_sources.get(action)
+            if not sources or source not in sources:
+                continue
+            sources.remove(source)
+            if not sources:
+                self._action_sources.pop(action, None)
+                self.direction_state_changed.emit(action.value, False)
+
+        stop_was_active = bool(self._stop_sources)
+        self._stop_sources.discard(source)
+        if stop_was_active and not self._stop_sources:
+            self.stop_state_changed.emit(False)
+            self._on_stop_state_changed(False)
+
+        emergency_was_active = bool(self._emergency_stop_sources)
+        self._emergency_stop_sources.discard(source)
+        if emergency_was_active and not self._emergency_stop_sources:
+            self.emergency_stop_state_changed.emit(False)
+            self._on_emergency_stop_state_changed(False)
+
+        self._joystick_inputs.pop(source, None)
+        self._resolve_movement()
+
+    def set_speed_percent(self, value: int):
+        self.speed_percent = max(0, min(100, int(value)))
+        self._resolve_movement()
+
+    def set_motor_enabled(self, enabled: bool):
+        enabled = bool(enabled)
+        if enabled and (self._stop_sources or self._emergency_stop_sources):
+            return
+        if self.motor_enabled == enabled:
+            return
+
+        self.motor_enabled = enabled
+        self.motor_state_changed.emit(enabled)
+        if not enabled:
+            self._emit_velocity(0.0, 0.0, force=True)
+            self.motor_command_requested.emit(False)
+        else:
+            self.motor_command_requested.emit(True)
+            self._resolve_movement()
+
+    def _clear_directions(self):
+        active = set(self._action_sources)
+        self._action_sources.clear()
+        for action in active:
+            self.direction_state_changed.emit(action.value, False)
+
+    def _resolve_movement(self):
+        if self._stop_sources or self._emergency_stop_sources or not self.motor_enabled:
+            return
+
+        max_linear = self.MAX_LINEAR_VELOCITY * self.speed_percent / 100.0
+        max_angular = self.MAX_ANGULAR_VELOCITY * self.speed_percent / 100.0
+        linear = 0.0
+        angular = 0.0
+        if self._action_sources:
+            if ControllerAction.MOVE_FORWARD in self._action_sources:
+                linear += max_linear
+            if ControllerAction.MOVE_BACKWARD in self._action_sources:
+                linear -= max_linear
+            if ControllerAction.TURN_LEFT in self._action_sources:
+                angular += max_angular
+            if ControllerAction.TURN_RIGHT in self._action_sources:
+                angular -= max_angular
+        elif self._joystick_inputs:
+            _, turn, forward = max(
+                self._joystick_inputs.values(), key=lambda input_state: input_state[0]
+            )
+            linear = forward * max_linear
+            angular = -turn * max_angular
+
+        self._emit_velocity(linear, angular)
+
+    def _emit_velocity(self, linear: float, angular: float, force: bool = False):
+        velocity = (float(linear), float(angular))
+        if force or velocity != self._velocity:
+            self._velocity = velocity
+            self.velocity_changed.emit(*velocity)
+
+    def reset(self):
+        """Clear this robot's control state without requesting robot commands."""
+        self._stop_timer.stop()
+        self._clear_directions()
+        self._stop_sources.clear()
+        self._emergency_stop_sources.clear()
+        self._joystick_inputs.clear()
+        self.stop_state_changed.emit(False)
+        self.emergency_stop_state_changed.emit(False)
+        if self.motor_enabled:
+            self.motor_enabled = False
+            self.motor_state_changed.emit(False)
+        # Reset is used when detaching a panel from a robot. Keep it local and
+        # silent: the owner decides whether a stop command should be sent first.
+        self._velocity = (0.0, 0.0)

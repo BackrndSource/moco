@@ -48,7 +48,7 @@ class MiioDeviceCard(QPushButton):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(10)
 
-        icon = QLabel("M")
+        icon = QLabel("R")
         icon.setFixedSize(54, 54)
         icon.setAlignment(Qt.AlignCenter)
         icon.setStyleSheet(

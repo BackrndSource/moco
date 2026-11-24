@@ -73,7 +73,7 @@ class ManagedRobotCard(QPushButton):
 class ManagedRobotCardList(AbstractCardList[Robot]):
     """Selectable list of robots registered in the shared manager."""
 
-    def __init__(self, column_count: int = 3, parent=None):
+    def __init__(self, column_count: int = 1, parent=None):
         super().__init__(
             "Aún no se han agregado robots al manager.",
             CardSelectionMode.SINGLE,

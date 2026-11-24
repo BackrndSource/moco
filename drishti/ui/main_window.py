@@ -2,7 +2,14 @@
 
 import ipaddress
 
-from PyQt5.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ui.robot_manager import RobotManager
 from ui.widgets.managed_robot_cards import ManagedRobotCardList
@@ -21,7 +28,7 @@ class MainWindow(QWidget):
         layout.setContentsMargins(22, 18, 22, 10)
         layout.setSpacing(10)
 
-        group = QGroupBox("Robots guardados")
+        group = QGroupBox("Robots")
         group_layout = QVBoxLayout(group)
         group_layout.setSpacing(10)
         self.status_label = QLabel()
@@ -44,7 +51,8 @@ class MainWindow(QWidget):
 
     def _refresh(self, robots):
         selected = tuple(
-            key for key in self.robot_cards.selected_keys
+            key
+            for key in self.robot_cards.selected_keys
             if self.robot_manager.get(key) is not None
         )
         self.robot_cards.set_items(

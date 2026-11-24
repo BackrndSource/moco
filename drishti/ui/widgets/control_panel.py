@@ -20,11 +20,12 @@ from PyQt5.QtWidgets import (
     QSpinBox,
     QScrollArea,
 )
-from PyQt5.QtCore import Qt, pyqtSignal, QTimer
+from PyQt5.QtCore import Qt, pyqtSignal
 
 from .collapsible_group import CollapsibleGroup
 from .compact_actuator import CompactActuatorRow
 from .motion_control import MotionControlWidget
+from .motion_logic import MotionControlLogic
 
 
 class LidarControl(QWidget):
@@ -225,12 +226,19 @@ class ControlPanel(QWidget):
     """Control panel with collapsible groups."""
 
     command_requested = pyqtSignal(dict)
-    action_requested = pyqtSignal(str, bool)
-    joystick_input = pyqtSignal(float, float)
+    motor_command_requested = pyqtSignal(bool)
+    emergency_stop_requested = pyqtSignal()
+    motor_state_changed = pyqtSignal(bool)
+    velocity_command = pyqtSignal(float, float)
 
-    def __init__(self, parent=None):
+    def __init__(
+        self,
+        parent=None,
+        stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
+    ):
         super().__init__(parent)
         self.setFixedWidth(250)
+        self.stop_repeat_interval_ms = stop_repeat_interval_ms
         self._setup_ui()
 
     def _setup_ui(self):
@@ -258,9 +266,17 @@ class ControlPanel(QWidget):
 
         # === Motion Control (TOP) ===
         self.motion_group = CollapsibleGroup("Motion Control")
-        self.motion_control = MotionControlWidget()
-        self.motion_control.control_action_changed.connect(self.action_requested.emit)
-        self.motion_control.joystick_input.connect(self.joystick_input.emit)
+        self.motion_control = MotionControlWidget(
+            stop_repeat_interval_ms=self.stop_repeat_interval_ms
+        )
+        self.motion_control.motor_command_requested.connect(
+            self.motor_command_requested.emit
+        )
+        self.motion_control.emergency_stop_requested.connect(
+            self.emergency_stop_requested.emit
+        )
+        self.motion_control.motor_state_changed.connect(self.motor_state_changed.emit)
+        self.motion_control.velocity_command.connect(self.velocity_command.emit)
         self.motion_group.add_widget(self.motion_control)
         layout.addWidget(self.motion_group)
 
@@ -353,9 +369,6 @@ class ControlPanel(QWidget):
 
     def set_motor_enabled(self, enabled: bool):
         self.motion_control.set_motor_enabled(enabled)
-
-    def set_velocity(self, linear: float, angular: float):
-        self.motion_control.set_velocity(linear, angular)
 
     def set_actuator_state(self, actuator_id: str, enabled: bool, speed: int = 100):
         self.actuator_row.set_actuator_state(actuator_id, enabled, speed)

@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .directional_pad import DirectionalPad
+from .motion_logic import MotionControlLogic
 from .value_slider import ValueSlider
 from .velocity_joystick import VelocityJoystick
 
@@ -17,24 +18,52 @@ from .velocity_joystick import VelocityJoystick
 class MotionControlWidget(QWidget):
     """Manual directional controls, E-Stop, and speed slider."""
 
-    control_action_changed = pyqtSignal(str, bool)
-    joystick_input = pyqtSignal(float, float)
+    velocity_command = pyqtSignal(float, float)
+    motor_command_requested = pyqtSignal(bool)
+    emergency_stop_requested = pyqtSignal()
+    motor_state_changed = pyqtSignal(bool)
 
     # Speed limits for manual control
-    MAX_LINEAR_VELOCITY = 5.0  # m/s
-    MAX_ANGULAR_VELOCITY = 5.0  # rad/s (~57 deg/s)
-    DEFAULT_SPEED_PERCENT = 50  # Default slider position (50%)
+    MAX_LINEAR_VELOCITY = MotionControlLogic.MAX_LINEAR_VELOCITY
+    MAX_ANGULAR_VELOCITY = MotionControlLogic.MAX_ANGULAR_VELOCITY
+    DEFAULT_SPEED_PERCENT = MotionControlLogic.DEFAULT_SPEED_PERCENT
 
-    def __init__(self, parent=None):
+    def __init__(
+        self,
+        parent=None,
+        stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
+    ):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.speed_percent = self.DEFAULT_SPEED_PERCENT  # 0-100%
-        self.motor_enabled = False
         self.mouse_joystick = None
         self.directional_pad = None
+        self.logic = MotionControlLogic(
+            self, stop_repeat_interval_ms=stop_repeat_interval_ms
+        )
+        self.logic.velocity_changed.connect(self._on_logic_velocity_changed)
+        self.logic.motor_command_requested.connect(self.motor_command_requested.emit)
+        self.logic.emergency_stop_requested.connect(self.emergency_stop_requested.emit)
+        self.logic.motor_state_changed.connect(self._on_logic_motor_state_changed)
+        self.logic.direction_state_changed.connect(self._on_direction_state_changed)
+        self.logic.stop_state_changed.connect(self._set_stop_active)
+        self.logic.emergency_stop_state_changed.connect(self._set_estop_active)
         self._setup_ui()
+
+    @property
+    def linear_velocity(self) -> float:
+        return self.logic.velocity[0]
+
+    @property
+    def angular_velocity(self) -> float:
+        return self.logic.velocity[1]
+
+    @property
+    def speed_percent(self) -> int:
+        return self.logic.speed_percent
+
+    @property
+    def motor_enabled(self) -> bool:
+        return self.logic.motor_enabled
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -46,7 +75,9 @@ class MotionControlWidget(QWidget):
         top_row.setSpacing(8)
 
         self.directional_pad = DirectionalPad()
-        self.directional_pad.action_changed.connect(self.control_action_changed.emit)
+        self.directional_pad.action_changed.connect(
+            lambda action, pressed: self.set_input_action(action, "panel", pressed)
+        )
         top_row.addWidget(self.directional_pad, 2)
 
         self.mouse_joystick = VelocityJoystick(size=96)
@@ -78,7 +109,7 @@ class MotionControlWidget(QWidget):
         self.motor_toggle.setFixedHeight(28)
         self.motor_toggle.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.motor_toggle.clicked.connect(
-            lambda enabled: self.control_action_changed.emit("motor_toggle", enabled)
+            self.set_motor_enabled
         )
         self._update_motor_style()
         buttons_row.addWidget(self.motor_toggle)
@@ -102,10 +133,10 @@ class MotionControlWidget(QWidget):
             }
         """)
         self.stop_btn.pressed.connect(
-            lambda: self.control_action_changed.emit("stop", True)
+            lambda: self.set_input_action("stop", "panel", True)
         )
         self.stop_btn.released.connect(
-            lambda: self.control_action_changed.emit("stop", False)
+            lambda: self.set_input_action("stop", "panel", False)
         )
         buttons_row.addWidget(self.stop_btn)
 
@@ -128,33 +159,65 @@ class MotionControlWidget(QWidget):
         """)
         self.estop_btn.pressed.connect(self._on_estop)
         self.estop_btn.released.connect(
-            lambda: self.control_action_changed.emit("emergency_stop", False)
+            lambda: self.set_input_action("emergency_stop", "panel", False)
         )
         buttons_row.addWidget(self.estop_btn)
         layout.addLayout(buttons_row)
 
     def _on_speed_changed(self, value):
         """Handle speed slider changes; value is a percentage from 0 to 100."""
-        self.speed_percent = value
+        self.logic.set_speed_percent(value)
 
     def _on_mouse_joystick_position(self, turn: float, forward: float):
-        self.joystick_input.emit(turn, forward)
+        self.logic.set_joystick_input("mouse", turn, forward)
+
+    def _on_logic_velocity_changed(self, linear: float, angular: float):
+        self.velocity_command.emit(linear, angular)
+
+    def _on_logic_motor_state_changed(self, enabled: bool):
+        self._sync_motor_button(enabled)
+        self.motor_state_changed.emit(enabled)
+
+    def _on_direction_state_changed(self, action: str, active: bool):
+        direction = {
+            "move_forward": "forward",
+            "move_backward": "backward",
+            "turn_left": "left",
+            "turn_right": "right",
+        }.get(action)
+        if direction:
+            self.directional_pad.set_direction_active(direction, active)
+
+    def set_input_action(self, action: str, source: str, pressed: bool):
+        return self.logic.set_action(action, source, pressed)
+
+    def set_controller_joystick_input(self, source: str, turn: float, forward: float):
+        self.logic.set_joystick_input(source, turn, forward)
+
+    def clear_input_source(self, source: str):
+        self.logic.clear_input_source(source)
+
+    def reset(self):
+        self.logic.reset()
+        self.set_joystick_position(0.0, 0.0)
+
+    def _sync_motor_button(self, enabled: bool):
+        self.motor_toggle.setChecked(enabled)
+        self._update_motor_style()
 
     def set_mouse_joystick_enabled(self, enabled: bool):
         self.mouse_joystick.set_mouse_enabled(enabled)
         if not enabled:
             self.mouse_joystick.set_position(0.0, 0.0)
+            self.logic.clear_input_source("mouse")
 
     def set_joystick_position(self, turn: float, forward: float):
         self.mouse_joystick.set_position(turn, forward)
 
-    def set_direction_active(self, direction: str, active: bool):
-        self.directional_pad.set_direction_active(direction, active)
-
-    def set_stop_active(self, active: bool):
+    def _set_stop_active(self, active: bool):
         self._set_controller_active(self.stop_btn, active)
 
-    def set_estop_active(self, active: bool):
+    def _set_estop_active(self, active: bool):
         self._set_controller_active(self.estop_btn, active)
 
     @staticmethod
@@ -163,14 +226,6 @@ class MotionControlWidget(QWidget):
         button.style().unpolish(button)
         button.style().polish(button)
         button.update()
-
-    def _get_linear_speed(self):
-        """Get current linear speed based on slider percentage."""
-        return self.MAX_LINEAR_VELOCITY * self.speed_percent / 100.0
-
-    def _get_angular_speed(self):
-        """Get current angular speed based on slider percentage."""
-        return self.MAX_ANGULAR_VELOCITY * self.speed_percent / 100.0
 
     def _update_motor_style(self):
         if self.motor_enabled:
@@ -187,15 +242,9 @@ class MotionControlWidget(QWidget):
             )
 
     def _on_estop(self):
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.control_action_changed.emit("emergency_stop", True)
+        self.set_input_action("emergency_stop", "panel", True)
 
     def set_motor_enabled(self, enabled: bool):
-        self.motor_enabled = enabled
-        self.motor_toggle.setChecked(enabled)
-        self._update_motor_style()
+        self.logic.set_motor_enabled(enabled)
+        self._sync_motor_button(self.logic.motor_enabled)
 
-    def set_velocity(self, linear: float, angular: float):
-        self.linear_velocity = linear
-        self.angular_velocity = angular
