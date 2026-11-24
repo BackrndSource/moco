@@ -11,12 +11,17 @@ Provides UI controls organized in collapsible groups:
 """
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QSlider, QPushButton, QFrame, QGridLayout, QSpinBox,
-    QScrollArea
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+    QPushButton,
+    QGridLayout,
+    QSpinBox,
+    QScrollArea,
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer
-from PyQt5.QtGui import QFont
 
 from .collapsible_group import CollapsibleGroup
 from .compact_actuator import CompactActuatorRow
@@ -89,7 +94,9 @@ class LidarControl(QWidget):
             self.packet_count += 1
             self.status_label.setText(f"{self.packet_count}")
             self.status_label.setStyleSheet("color: #4CAF50; font-size: 9px;")
-            self.status_dot.setStyleSheet("background-color: #4CAF50; border-radius: 5px;")
+            self.status_dot.setStyleSheet(
+                "background-color: #4CAF50; border-radius: 5px;"
+            )
             self.timeout_timer.start(2000)
 
     def _on_timeout(self):
@@ -149,11 +156,9 @@ class CliffIRControl(QWidget):
         self.enabled = self.toggle_btn.isChecked()
         self._update_toggle_style()
         action = "Enable" if self.enabled else "Disable"
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "cliff_ir",
-            "action": {"type": action}
-        })
+        self.command_requested.emit(
+            {"type": "ComponentControl", "id": "cliff_ir", "action": {"type": action}}
+        )
 
     def _update_toggle_style(self):
         if self.enabled:
@@ -166,14 +171,16 @@ class CliffIRControl(QWidget):
             self.toggle_btn.setStyleSheet("background-color: #555; color: #ccc;")
 
     def _on_set_direction(self):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "cliff_ir",
-            "action": {
-                "type": "Configure",
-                "config": {"direction": {"U8": self.dir_spinbox.value()}}
+        self.command_requested.emit(
+            {
+                "type": "ComponentControl",
+                "id": "cliff_ir",
+                "action": {
+                    "type": "Configure",
+                    "config": {"direction": {"U8": self.dir_spinbox.value()}},
+                },
             }
-        })
+        )
 
 
 class DustboxStatus(QWidget):
@@ -303,15 +310,21 @@ class DustboxStatus(QWidget):
         speed = float(self.water_pump_speed) if self.water_pump_enabled else 0.0
         self.water_pump_changed.emit(speed)
 
-    def update_status(self, attached: bool, dustbox_type: str = None, water_level: int = None):
+    def update_status(
+        self, attached: bool, dustbox_type: str = None, water_level: int = None
+    ):
         if attached:
             self.status_label.setText("Present")
             self.status_label.setStyleSheet("color: #e0e0e0;")
-            self.status_dot.setStyleSheet("background-color: #4CAF50; border-radius: 5px;")
+            self.status_dot.setStyleSheet(
+                "background-color: #4CAF50; border-radius: 5px;"
+            )
         else:
             self.status_label.setText("Missing")
             self.status_label.setStyleSheet("color: #ff6b6b;")
-            self.status_dot.setStyleSheet("background-color: #f44336; border-radius: 5px;")
+            self.status_dot.setStyleSheet(
+                "background-color: #f44336; border-radius: 5px;"
+            )
 
         if water_level is not None and water_level > 0:
             self.is_2in1 = True
@@ -329,7 +342,9 @@ class DustboxStatus(QWidget):
         if water_level is not None and water_level > 0:
             self.water_label.setText(f"Tank: {water_level}%")
             self.water_label.setStyleSheet("color: #00BCD4;")
-            self.water_dot.setStyleSheet("background-color: #00BCD4; border-radius: 5px;")
+            self.water_dot.setStyleSheet(
+                "background-color: #00BCD4; border-radius: 5px;"
+            )
         else:
             self.water_label.setText("Tank: --")
             self.water_label.setStyleSheet("color: #777;")
@@ -366,7 +381,9 @@ class LEDControl(QWidget):
         self.send_btn = QPushButton("Set")
         self.send_btn.setFixedWidth(35)
         self.send_btn.setStyleSheet("background-color: #555; color: #e0e0e0;")
-        self.send_btn.clicked.connect(lambda: self.command_changed.emit(self.spinbox.value()))
+        self.send_btn.clicked.connect(
+            lambda: self.command_changed.emit(self.spinbox.value())
+        )
         layout.addWidget(self.send_btn)
 
         hint = QLabel("0=Off 1=Blue 7=Red")
@@ -433,11 +450,13 @@ class CalibrationControl(QWidget):
         layout.addLayout(compass_row)
 
     def _send(self, component_id: str, action_type: str):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": component_id,
-            "action": {"type": action_type}
-        })
+        self.command_requested.emit(
+            {
+                "type": "ComponentControl",
+                "id": component_id,
+                "action": {"type": action_type},
+            }
+        )
 
 
 class PowerControl(QWidget):
@@ -531,24 +550,26 @@ class PowerControl(QWidget):
         layout.addWidget(warn)
 
     def _send(self, component_id: str, action_type: str):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": component_id,
-            "action": {"type": action_type}
-        })
+        self.command_requested.emit(
+            {
+                "type": "ComponentControl",
+                "id": component_id,
+                "action": {"type": action_type},
+            }
+        )
 
 
 class DriveControl(QWidget):
-    """Arrow key-style drive control with E-Stop and speed slider."""
+    """Manual directional controls, E-Stop, and speed slider."""
 
     velocity_changed = pyqtSignal(float, float)
     motor_toggled = pyqtSignal(bool)
     emergency_stop = pyqtSignal()
 
     # Speed limits for manual control
-    MAX_LINEAR_VELOCITY = 1.0    # m/s
-    MAX_ANGULAR_VELOCITY = 1.0   # rad/s (~57 deg/s)
-    DEFAULT_SPEED_PERCENT = 50   # Default slider position (50%)
+    MAX_LINEAR_VELOCITY = 5.0  # m/s
+    MAX_ANGULAR_VELOCITY = 5.0  # rad/s (~57 deg/s)
+    DEFAULT_SPEED_PERCENT = 50  # Default slider position (50%)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -662,54 +683,20 @@ class DriveControl(QWidget):
         top_row.addStretch()
         layout.addLayout(top_row)
 
-        # Speed slider row
         speed_row = QHBoxLayout()
-        speed_row.setSpacing(6)
-
-        speed_label = QLabel("Speed")
+        speed_label = QLabel("Velocidad")
         speed_label.setStyleSheet("color: #aaa; font-size: 10px;")
-        speed_label.setFixedWidth(35)
         speed_row.addWidget(speed_label)
-
         self.speed_slider = QSlider(Qt.Horizontal)
-        self.speed_slider.setRange(1, 10)  # 10% to 100% in 10% steps
-        self.speed_slider.setValue(self.DEFAULT_SPEED_PERCENT // 10)
-        self.speed_slider.setTickPosition(QSlider.TicksBelow)
-        self.speed_slider.setTickInterval(1)
-        self.speed_slider.setSingleStep(1)
-        self.speed_slider.setPageStep(1)
-        self.speed_slider.setFocusPolicy(Qt.NoFocus)
+        self.speed_slider.setRange(0, 100)
+        self.speed_slider.setValue(self.DEFAULT_SPEED_PERCENT)
         self.speed_slider.valueChanged.connect(self._on_speed_changed)
-        self.speed_slider.setStyleSheet("""
-            QSlider::groove:horizontal {
-                background: #444;
-                height: 6px;
-                border-radius: 3px;
-            }
-            QSlider::handle:horizontal {
-                background: #4CAF50;
-                width: 14px;
-                margin: -4px 0;
-                border-radius: 7px;
-            }
-            QSlider::sub-page:horizontal {
-                background: #4CAF50;
-                border-radius: 3px;
-            }
-        """)
-        speed_row.addWidget(self.speed_slider)
-
-        self.speed_value_label = QLabel(f"{self.DEFAULT_SPEED_PERCENT}%")
-        self.speed_value_label.setFixedWidth(32)
-        self.speed_value_label.setStyleSheet("color: #4CAF50; font-size: 10px; font-weight: bold;")
-        speed_row.addWidget(self.speed_value_label)
-
+        speed_row.addWidget(self.speed_slider, 1)
         layout.addLayout(speed_row)
 
     def _on_speed_changed(self, value):
-        """Handle speed slider changes. Value is 1-10, representing 10%-100%."""
-        self.speed_percent = value * 10
-        self.speed_value_label.setText(f"{self.speed_percent}%")
+        """Handle speed slider changes; value is a percentage from 0 to 100."""
+        self.speed_percent = value
 
     def _get_linear_speed(self):
         """Get current linear speed based on slider percentage."""
@@ -755,12 +742,13 @@ class DriveControl(QWidget):
         self._emit_velocity()
 
     def _emit_velocity(self):
-        self.velocity_label.setText(f"{self.linear_velocity:.1f} / {self.angular_velocity:.1f}")
+        self.velocity_label.setText(
+            f"{self.linear_velocity:.1f} / {self.angular_velocity:.1f}"
+        )
         self.velocity_changed.emit(self.linear_velocity, self.angular_velocity)
 
     def _on_motor_toggle(self):
-        self.motor_enabled = self.motor_toggle.isChecked()
-        self._update_motor_style()
+        self.set_motor_enabled(self.motor_toggle.isChecked())
         self.motor_toggled.emit(self.motor_enabled)
 
     def _update_motor_style(self):
@@ -886,81 +874,82 @@ class ControlPanel(QWidget):
             cmd = {
                 "type": "ComponentControl",
                 "id": component_id,
-                "action": {"type": "Configure", "config": {"speed": {"U8": speed}}}
+                "action": {"type": "Configure", "config": {"speed": {"U8": speed}}},
             }
         else:
             cmd = {
                 "type": "ComponentControl",
                 "id": component_id,
-                "action": {"type": "Disable"}
+                "action": {"type": "Disable"},
             }
         self.command_requested.emit(cmd)
 
     def _on_led_command(self, value: int):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "led",
-            "action": {"type": "Configure", "config": {"state": {"U8": value}}}
-        })
+        self.command_requested.emit(
+            {
+                "type": "ComponentControl",
+                "id": "led",
+                "action": {"type": "Configure", "config": {"state": {"U8": value}}},
+            }
+        )
 
     def _on_water_pump_command(self, speed: float):
         if speed > 0:
             cmd = {
                 "type": "ComponentControl",
                 "id": "water_pump",
-                "action": {"type": "Configure", "config": {"speed": {"U8": int(speed)}}}
+                "action": {
+                    "type": "Configure",
+                    "config": {"speed": {"U8": int(speed)}},
+                },
             }
         else:
             cmd = {
                 "type": "ComponentControl",
                 "id": "water_pump",
-                "action": {"type": "Disable"}
+                "action": {"type": "Disable"},
             }
         self.command_requested.emit(cmd)
 
     def _on_lidar_toggled(self, enabled: bool):
         action = "Enable" if enabled else "Disable"
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "lidar",
-            "action": {"type": action}
-        })
+        self.command_requested.emit(
+            {"type": "ComponentControl", "id": "lidar", "action": {"type": action}}
+        )
 
     def _on_velocity_changed(self, linear: float, angular: float):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "drive",
-            "action": {
-                "type": "Configure",
-                "config": {"linear": {"F32": linear}, "angular": {"F32": angular}}
+        self.command_requested.emit(
+            {
+                "type": "ComponentControl",
+                "id": "drive",
+                "action": {
+                    "type": "Configure",
+                    "config": {"linear": {"F32": linear}, "angular": {"F32": angular}},
+                },
             }
-        })
+        )
 
     def _on_motor_toggled(self, enabled: bool):
         action = "Enable" if enabled else "Disable"
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "drive",
-            "action": {"type": action}
-        })
+        self.command_requested.emit(
+            {"type": "ComponentControl", "id": "drive", "action": {"type": action}}
+        )
 
     def _on_emergency_stop(self):
-        self.command_requested.emit({
-            "type": "ComponentControl",
-            "id": "drive",
-            "action": {"type": "Reset"}
-        })
+        self.command_requested.emit(
+            {"type": "ComponentControl", "id": "drive", "action": {"type": "Reset"}}
+        )
 
     def _forward_command(self, command: dict):
         self.command_requested.emit(command)
 
     def update_sensors(self, data: dict):
-        dustbox_attached = data.get('dustbox_attached', True)
-        water_level = data.get('water_tank_level', None)
+        dustbox_attached = data.get("dustbox_attached", True)
+        water_level = data.get("water_tank_level", None)
         dustbox_type = "2in1" if water_level and water_level > 0 else None
         self.dustbox_status.update_status(dustbox_attached, dustbox_type, water_level)
 
-        if 'scan' in data:
+        if "scan" in data:
             self.lidar_control.update_status(True)
 
     def set_lidar_enabled(self, enabled: bool):

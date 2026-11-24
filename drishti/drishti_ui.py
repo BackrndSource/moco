@@ -16,14 +16,14 @@ from PyQt5.QtWidgets import QApplication
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%H:%M:%S"
+    datefmt="%H:%M:%S",
 )
 logger = logging.getLogger(__name__)
 
 
 def run_sensor_mode(args):
     """Run sensor mode - connects to SangamIO for raw sensor data."""
-    from ui.main_window import MainWindow
+    from ui.drishti_window import DrishtiWindow
 
     logger.info("Drishti - Sensor Mode")
     logger.info(f"Connecting to SangamIO at {args.robot}:{args.port}")
@@ -31,13 +31,13 @@ def run_sensor_mode(args):
         logger.info("Raw packet logging ENABLED")
 
     app = QApplication(sys.argv)
-    app.setStyle('Fusion')
+    app.setOrganizationName("BackrndSource")
+    app.setApplicationName("Drishti")
+    app.setStyle("Fusion")
 
     try:
-        window = MainWindow(
-            robot_ip=args.robot,
-            port=args.port,
-            log_raw_packets=args.log_raw_packets
+        window = DrishtiWindow(
+            robot_ip=args.robot, port=args.port, log_raw_packets=args.log_raw_packets
         )
         window.show()
         logger.info("Sensor mode started")
@@ -61,13 +61,11 @@ def run_slam_mode(args):
         logger.info(f"Command port: {args.command_port}")
 
     app = QApplication(sys.argv)
-    app.setStyle('Fusion')
+    app.setStyle("Fusion")
 
     try:
         window = SlamMainWindow(
-            slam_host=args.host,
-            slam_port=args.port,
-            command_port=args.command_port
+            slam_host=args.host, slam_port=args.port, command_port=args.command_port
         )
         window.show()
         logger.info("SLAM mode started")
@@ -87,56 +85,47 @@ def main():
         description="Drishti - CRL-200S Robot Visualization"
     )
     parser.add_argument(
-        "--verbose", "-v",
-        action="store_true",
-        help="Enable verbose logging"
+        "--verbose", "-v", action="store_true", help="Enable verbose logging"
     )
 
     subparsers = parser.add_subparsers(dest="mode", help="Operating mode")
 
     # Sensor mode subcommand
     sensor_parser = subparsers.add_parser(
-        "sensor",
-        help="Sensor mode - connect to SangamIO for raw sensor visualization"
+        "sensor", help="Sensor mode - connect to SangamIO for raw sensor visualization"
     )
     sensor_parser.add_argument(
         "--robot",
         default="192.168.68.101",
-        help="SangamIO hostname or IP address (default: 192.168.68.101)"
+        help="SangamIO hostname or IP address (default: 192.168.68.101)",
     )
     sensor_parser.add_argument(
-        "--port",
-        type=int,
-        default=5555,
-        help="SangamIO TCP port (default: 5555)"
+        "--port", type=int, default=5555, help="SangamIO TCP port (default: 5555)"
     )
     sensor_parser.add_argument(
         "--log-raw-packets",
         action="store_true",
-        help="Log raw GD32 status packets to file for debugging"
+        help="Log raw GD32 status packets to file for debugging",
     )
 
     # SLAM mode subcommand
     slam_parser = subparsers.add_parser(
-        "slam",
-        help="SLAM mode - connect to DhruvaSLAM for map visualization"
+        "slam", help="SLAM mode - connect to DhruvaSLAM for map visualization"
     )
     slam_parser.add_argument(
-        "--host",
-        default="localhost",
-        help="DhruvaSLAM hostname (default: localhost)"
+        "--host", default="localhost", help="DhruvaSLAM hostname (default: localhost)"
     )
     slam_parser.add_argument(
         "--port",
         type=int,
         default=5557,
-        help="DhruvaSLAM port for TCP commands+maps and UDP status (default: 5557)"
+        help="DhruvaSLAM port for TCP commands+maps and UDP status (default: 5557)",
     )
     slam_parser.add_argument(
         "--command-port",
         type=int,
         default=None,
-        help="DhruvaSLAM command port (default: same as --port)"
+        help="DhruvaSLAM command port (default: same as --port)",
     )
 
     args = parser.parse_args()

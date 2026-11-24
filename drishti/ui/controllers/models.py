@@ -1,0 +1,249 @@
+"""Typed controller models and configurable input mappings."""
+
+from enum import Enum
+
+
+class ControllerType(str, Enum):
+    KEYBOARD = "keyboard"
+    JOYSTICK = "joystick"
+
+
+class Controller:
+    """Base model shared by discovered physical input devices."""
+
+    controller_type: ControllerType
+
+    def __init__(
+        self,
+        controller_id: str,
+        name: str,
+        vendor_id: int | None = None,
+        product_id: int | None = None,
+        input_id: str | None = None,
+    ):
+        self.id = controller_id
+        self.name = name
+        self.vendor_id = vendor_id
+        self.product_id = product_id
+        self.input_id = input_id
+        self.available_axes: tuple[str, ...] = ()
+        self.connected = False
+
+    def update_device(
+        self,
+        name: str,
+        vendor_id: int | None,
+        product_id: int | None,
+        available_axes: tuple[str, ...] = (),
+        input_id: str | None = None,
+    ) -> bool:
+        changed = (
+            self.name != name
+            or self.vendor_id != vendor_id
+            or self.product_id != product_id
+            or self.available_axes != available_axes
+            or self.input_id != input_id
+            or not self.connected
+        )
+        self.name = name
+        self.vendor_id = vendor_id
+        self.product_id = product_id
+        self.available_axes = available_axes
+        self.input_id = input_id
+        self.connected = True
+        return changed
+
+
+class KeyboardController(Controller):
+    """Physical keyboard; key mappings are shared while the app is focused."""
+
+    controller_type = ControllerType.KEYBOARD
+
+
+class JoystickController(Controller):
+    """Joystick/HID game controller with per-device axis configuration."""
+
+    controller_type = ControllerType.JOYSTICK
+    LEGACY_AXIS_INDEXES = {
+        "x": 0,
+        "y": 1,
+        "z": 2,
+        "rx": 3,
+        "ry": 4,
+        "rz": 5,
+    }
+
+    @classmethod
+    def _allowed_axes(cls) -> set[str]:
+        return {f"axis_{index}" for index in range(32)}
+
+    @classmethod
+    def _migrate_legacy_axis(
+        cls, axis: str, available_axes: tuple[str, ...]
+    ) -> str | None:
+        index = cls.LEGACY_AXIS_INDEXES[axis]
+        if axis == "rz" and len(available_axes) == 4:
+            index = 3
+        migrated_axis = f"axis_{index}"
+        return migrated_axis if migrated_axis in available_axes else None
+
+    def __init__(
+        self,
+        controller_id: str,
+        name: str,
+        vendor_id: int | None = None,
+        product_id: int | None = None,
+        axis_mapping: dict[str, str | None] | None = None,
+        inverted_axes: set[str] | None = None,
+        available_axes: tuple[str, ...] = (),
+        input_id: str | None = None,
+    ):
+        super().__init__(controller_id, name, vendor_id, product_id, input_id)
+        allowed_axes = self._allowed_axes()
+        self.available_axes = tuple(
+            axis for axis in dict.fromkeys(available_axes) if axis in allowed_axes
+        )
+        if self.available_axes:
+            default_mapping = {
+                "forward": self.available_axes[min(1, len(self.available_axes) - 1)],
+                "turn": self.available_axes[0],
+                "speed": self.available_axes[min(2, len(self.available_axes) - 1)],
+            }
+        else:
+            default_mapping = {
+                "forward": "axis_1",
+                "turn": "axis_0",
+                "speed": "axis_2",
+            }
+        default_mapping["turn_secondary"] = None
+        self.axis_mapping = dict(default_mapping)
+        if axis_mapping is not None:
+            if not isinstance(axis_mapping, dict):
+                raise ValueError("Joystick axis mapping must be an object")
+            for action, axis in axis_mapping.items():
+                if action not in default_mapping or (
+                    axis is not None
+                    and axis not in allowed_axes
+                    and axis not in self.LEGACY_AXIS_INDEXES
+                ):
+                    raise ValueError(
+                        f"Invalid joystick mapping: {action!r} -> {axis!r}"
+                    )
+                if action == "turn_secondary" and axis is None:
+                    self.axis_mapping[action] = None
+                    continue
+                if axis is None:
+                    raise ValueError(
+                        f"Invalid joystick mapping: {action!r} -> {axis!r}"
+                    )
+                if axis in self.LEGACY_AXIS_INDEXES and self.available_axes:
+                    axis = self._migrate_legacy_axis(axis, self.available_axes)
+                    if axis is None:
+                        continue
+                if self.available_axes and axis not in self.available_axes:
+                    continue
+                self.axis_mapping[action] = axis
+        self.inverted_axes = set(inverted_axes or ())
+        if not self.inverted_axes.issubset(default_mapping):
+            raise ValueError("Joystick inversion contains an unknown axis mapping")
+
+    def set_mapping(
+        self, axis_mapping: dict[str, str | None], inverted_axes: set[str]
+    ):
+        updated = JoystickController(
+            self.id,
+            self.name,
+            self.vendor_id,
+            self.product_id,
+            axis_mapping,
+            inverted_axes,
+            self.available_axes,
+            self.input_id,
+        )
+        self.axis_mapping = updated.axis_mapping
+        self.inverted_axes = updated.inverted_axes
+
+    def update_device(
+        self,
+        name: str,
+        vendor_id: int | None,
+        product_id: int | None,
+        available_axes: tuple[str, ...] = (),
+        input_id: str | None = None,
+    ) -> bool:
+        changed = super().update_device(
+            name, vendor_id, product_id, available_axes, input_id
+        )
+        if available_axes:
+            for action, axis in self.axis_mapping.items():
+                if axis in self.LEGACY_AXIS_INDEXES:
+                    migrated_axis = self._migrate_legacy_axis(
+                        axis, self.available_axes
+                    )
+                    if migrated_axis is not None:
+                        self.axis_mapping[action] = migrated_axis
+                        changed = True
+            defaults = {
+                "forward": self.available_axes[
+                    min(1, len(self.available_axes) - 1)
+                ],
+                "turn": self.available_axes[0],
+                "speed": self.available_axes[
+                    min(2, len(self.available_axes) - 1)
+                ],
+            }
+            for action, default_axis in defaults.items():
+                if self.axis_mapping[action] not in self.available_axes:
+                    self.axis_mapping[action] = default_axis
+            if self.axis_mapping["turn_secondary"] not in available_axes:
+                self.axis_mapping["turn_secondary"] = None
+        return changed
+
+
+class ControllerAction(str, Enum):
+    MOVE_FORWARD = "move_forward"
+    MOVE_BACKWARD = "move_backward"
+    TURN_LEFT = "turn_left"
+    TURN_RIGHT = "turn_right"
+    STOP = "stop"
+    EMERGENCY_STOP = "emergency_stop"
+    MOTOR_TOGGLE = "motor_toggle"
+    LIDAR_TOGGLE = "lidar_toggle"
+    SPEED_INCREASE = "speed_increase"
+    SPEED_DECREASE = "speed_decrease"
+    VACUUM_TOGGLE = "vacuum_toggle"
+    MAIN_BRUSH_TOGGLE = "main_brush_toggle"
+    SIDE_BRUSH_TOGGLE = "side_brush_toggle"
+
+
+CONTROLLER_ACTION_LABELS = {
+    ControllerAction.MOVE_FORWARD: "Avanzar",
+    ControllerAction.MOVE_BACKWARD: "Retroceder",
+    ControllerAction.TURN_LEFT: "Girar a la izquierda",
+    ControllerAction.TURN_RIGHT: "Girar a la derecha",
+    ControllerAction.STOP: "Parar",
+    ControllerAction.EMERGENCY_STOP: "Parada de emergencia",
+    ControllerAction.MOTOR_TOGGLE: "Alternar motor",
+    ControllerAction.LIDAR_TOGGLE: "Alternar lidar",
+    ControllerAction.SPEED_INCREASE: "Aumentar velocidad",
+    ControllerAction.SPEED_DECREASE: "Disminuir velocidad",
+    ControllerAction.VACUUM_TOGGLE: "Alternar aspiradora",
+    ControllerAction.MAIN_BRUSH_TOGGLE: "Alternar cepillo principal",
+    ControllerAction.SIDE_BRUSH_TOGGLE: "Alternar cepillo lateral",
+}
+
+DEFAULT_KEY_BINDINGS = {
+    ControllerAction.MOVE_FORWARD: "Up",
+    ControllerAction.MOVE_BACKWARD: "Down",
+    ControllerAction.TURN_LEFT: "Left",
+    ControllerAction.TURN_RIGHT: "Right",
+    ControllerAction.STOP: "",
+    ControllerAction.EMERGENCY_STOP: "Space",
+    ControllerAction.MOTOR_TOGGLE: "M",
+    ControllerAction.LIDAR_TOGGLE: "L",
+    ControllerAction.SPEED_INCREASE: "",
+    ControllerAction.SPEED_DECREASE: "",
+    ControllerAction.VACUUM_TOGGLE: "V",
+    ControllerAction.MAIN_BRUSH_TOGGLE: "B",
+    ControllerAction.SIDE_BRUSH_TOGGLE: "S",
+}
