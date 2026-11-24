@@ -1,11 +1,20 @@
-"""Tabbed Drishti window combining robot tests and LAN discovery."""
+"""Tabbed application window for robots, tests, discovery and controls."""
 
-from PyQt5.QtWidgets import QMainWindow, QTabWidget
+from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QLineEdit,
+    QMainWindow,
+    QSpinBox,
+    QTabWidget,
+    QWidget,
+)
 
 from ui.controllers.manager import ControllerManager
 from ui.controllers.models import ControllerType
 from ui.main_window import MainWindow
-from ui.robot_manager import RobotManager
+from ui.robots import RobotManager
 from ui.test_window import TestWindow
 from ui.widgets.controller_settings import ControllerSettingsWidget
 from ui.widgets.lan_discovery import LanDiscoveryWidget
@@ -24,7 +33,11 @@ class DrishtiWindow(QMainWindow):
         self.setWindowTitle("Drishti - Robots")
         self.resize(1100, 800)
         self.setStyleSheet("QMainWindow { background-color: #181a1b; }")
-        self.robot_manager = RobotManager(parent=self)
+        self.robot_manager = RobotManager(
+            parent=self,
+            port=port,
+            log_raw_packets=log_raw_packets,
+        )
 
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
@@ -47,7 +60,12 @@ class DrishtiWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.controller_manager = ControllerManager(parent=self)
-        self.main_tab = MainWindow(self.robot_manager)
+        self.main_tab = MainWindow(
+            self.robot_manager, self.controller_manager
+        )
+        self.main_tab.joystick_inputs_changed.connect(
+            self._on_main_joystick_inputs_changed
+        )
         self.test_tab = TestWindow(
             port=port,
             log_raw_packets=log_raw_packets,
@@ -88,6 +106,13 @@ class DrishtiWindow(QMainWindow):
         self.tabs.addTab(self.controller_settings_tab, "Controles")
         self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
+        application = QApplication.instance()
+        if application is not None:
+            application.installEventFilter(self)
+            application.applicationStateChanged.connect(
+                self._on_application_state_changed
+            )
+        self._sync_joystick_input()
 
     def _connect_to_robot(self, robot_ip: str, port: int):
         if self.test_tab.connect_to_robot(robot_ip, port):
@@ -98,26 +123,13 @@ class DrishtiWindow(QMainWindow):
 
     def _handle_tab_changed(self, index: int):
         current_tab = self.tabs.widget(index)
+        if self._active_tab is self.main_tab and current_tab is not self.main_tab:
+            self.main_tab.clear_panel_inputs()
         if self._active_tab is self.test_tab and current_tab is not self.test_tab:
             self.test_tab.stop_telemetry()
         self._active_tab = current_tab
 
-        is_controller_tab = self.tabs.widget(index) is self.controller_settings_tab
-        controller_id = (
-            self.controller_settings_tab.preview_controller_id
-            if is_controller_tab
-            else None
-        )
-        active_controller_id = (
-            controller_id
-            if is_controller_tab
-            else self._test_joystick_controller_id()
-            if current_tab is self.test_tab
-            else None
-        )
-        self.controller_manager.set_joystick_input_enabled(
-            active_controller_id is not None, active_controller_id
-        )
+        self._sync_joystick_input()
         if self.tabs.widget(index) is self.lan_discovery_tab:
             self.lan_discovery_tab.resume_automatic_scan()
         else:
@@ -128,17 +140,7 @@ class DrishtiWindow(QMainWindow):
             self.miio_discovery_tab.pause_automatic_scan()
 
     def _on_preview_controller_changed(self, controller_id: str):
-        is_controller_tab = self.tabs.currentWidget() is self.controller_settings_tab
-        active_controller_id = (
-            controller_id
-            if is_controller_tab
-            else self._test_joystick_controller_id()
-            if self.tabs.currentWidget() is self.test_tab
-            else None
-        )
-        self.controller_manager.set_joystick_input_enabled(
-            active_controller_id is not None, active_controller_id
-        )
+        self._sync_joystick_input()
 
     def _test_joystick_controller_id(self):
         controller = self.controller_manager.get_controller(self.test_tab.controller_id)
@@ -152,11 +154,54 @@ class DrishtiWindow(QMainWindow):
         )
 
     def _on_test_controller_selection_changed(self, _controller_id: str):
-        if self.tabs.currentWidget() is self.test_tab:
+        self._sync_joystick_input()
+
+    def _on_main_joystick_inputs_changed(self, _controller_ids):
+        self._sync_joystick_input()
+
+    def _sync_joystick_input(self):
+        current_tab = self.tabs.currentWidget()
+        controller_ids = set(self.main_tab.enabled_joystick_ids())
+        if current_tab is self.test_tab:
             controller_id = self._test_joystick_controller_id()
-            self.controller_manager.set_joystick_input_enabled(
-                controller_id is not None, controller_id
-            )
+            if controller_id:
+                controller_ids.add(controller_id)
+        elif current_tab is self.controller_settings_tab:
+            controller_id = self.controller_settings_tab.preview_controller_id
+            if controller_id:
+                controller_ids.add(controller_id)
+        self.controller_manager.set_joystick_inputs_enabled(controller_ids)
+
+    def _on_application_state_changed(self, state):
+        if state != Qt.ApplicationActive:
+            self._clear_keyboard_input()
+
+    def _clear_keyboard_input(self):
+        self.main_tab.clear_keyboard_input()
+        self.test_tab.clear_keyboard_input()
+
+    def eventFilter(self, obj, event):
+        if obj is self and event.type() == QEvent.WindowDeactivate:
+            self._clear_keyboard_input()
+            return super().eventFilter(obj, event)
+        if (
+            not self.isActiveWindow()
+            or not isinstance(obj, QWidget)
+            or not (obj is self or self.isAncestorOf(obj))
+            or event.type() not in (QEvent.KeyPress, QEvent.KeyRelease)
+        ):
+            return super().eventFilter(obj, event)
+
+        pressed = event.type() == QEvent.KeyPress
+        focus = QApplication.focusWidget()
+        if pressed and isinstance(focus, (QLineEdit, QComboBox, QSpinBox)):
+            return super().eventFilter(obj, event)
+
+        current_tab = self.tabs.currentWidget()
+        handled = self.main_tab.handle_keyboard_event(event, pressed)
+        if current_tab is self.test_tab:
+            handled = self.test_tab._handle_keyboard_event(event, pressed) or handled
+        return True if handled else super().eventFilter(obj, event)
 
     def closeEvent(self, event):
         self.lan_discovery_tab.stop_discovery()
@@ -164,4 +209,5 @@ class DrishtiWindow(QMainWindow):
         self.controller_manager.set_joystick_input_enabled(False)
         self.controller_manager.stop()
         self.test_tab.stop_telemetry()
+        self.robot_manager.stop()
         event.accept()

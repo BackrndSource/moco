@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from PyQt5.QtGui import QKeySequence
 
 from .config_store import ControllerConfigStore
 from .sdl_input import SDLInput
@@ -41,7 +42,7 @@ class ControllerManager(QObject):
         self._store = ControllerConfigStore(config_path)
         self._controllers: dict[str, Controller] = {}
         self._custom_names: dict[str, str] = {}
-        self._input_controller_id: str | None = None
+        self._input_controller_ids: set[str] = set()
         self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
         self._configuration_error: str | None = None
         self._configuration_load_failed = False
@@ -87,6 +88,25 @@ class ControllerManager(QObject):
     def get_controller(self, controller_id: str) -> Controller | None:
         return self._controllers.get(controller_id)
 
+    def keyboard_actions_for_key(self, key: int) -> set[ControllerAction]:
+        """Return configured single-key actions matching a Qt key value."""
+        actions = set()
+        for action, binding in self._keyboard_bindings.items():
+            try:
+                keys = json.loads(binding)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(keys, list):
+                continue
+            for key_name in keys:
+                if not isinstance(key_name, str):
+                    continue
+                sequence = QKeySequence(key_name, QKeySequence.PortableText)
+                if sequence.count() == 1 and int(sequence[0]) == key:
+                    actions.add(action)
+                    break
+        return actions
+
     def set_controller_custom_name(self, controller_id: str, name: str):
         controller = self._controllers.get(controller_id)
         if controller is None:
@@ -108,7 +128,18 @@ class ControllerManager(QObject):
     def set_joystick_input_enabled(
         self, enabled: bool, controller_id: str | None = None
     ):
-        self._input_controller_id = controller_id if enabled else None
+        self.set_joystick_inputs_enabled(
+            (controller_id,) if enabled and controller_id else ()
+        )
+
+    def set_joystick_inputs_enabled(self, controller_ids):
+        selected = set(controller_ids)
+        self._input_controller_ids = {
+            controller_id
+            for controller_id in selected
+            if isinstance(self._controllers.get(controller_id), JoystickController)
+            and self._controllers[controller_id].connected
+        }
         self._sync_joystick_input()
 
     def _apply_devices(self, devices: dict[str, Controller]):
@@ -245,14 +276,16 @@ class ControllerManager(QObject):
         return controller
 
     def _sync_joystick_input(self):
-        input_controller = self._controllers.get(self._input_controller_id)
-        input_id = (
-            input_controller.input_id
-            if isinstance(input_controller, JoystickController)
-            and input_controller.connected
-            else None
-        )
-        self._sdl_input.select_device(input_id)
+        input_ids = {
+            controller.input_id
+            for controller_id in self._input_controller_ids
+            if isinstance(
+                controller := self._controllers.get(controller_id), JoystickController
+            )
+            and controller.connected
+            and controller.input_id is not None
+        }
+        self._sdl_input.select_devices(input_ids)
 
     def _reuse_disconnected_ids(
         self, devices: dict[str, Controller]
@@ -281,9 +314,7 @@ class ControllerManager(QObject):
                 ]
                 if len(input_matches) == 1:
                     candidates = input_matches
-            preferred_ids = {
-                self._input_controller_id,
-            }
+            preferred_ids = self._input_controller_ids
             preferred = [
                 controller
                 for controller in candidates
@@ -355,14 +386,19 @@ class ControllerManager(QObject):
             self.joystick_controls_changed.emit(selected.id, controls)
 
     def _selected_joystick(self, input_id: str) -> JoystickController | None:
-        controller = self._controllers.get(self._input_controller_id)
-        if (
-            isinstance(controller, JoystickController)
-            and controller.connected
-            and controller.input_id == input_id
-        ):
-            return controller
-        return None
+        return next(
+            (
+                controller
+                for controller_id in self._input_controller_ids
+                if isinstance(
+                    controller := self._controllers.get(controller_id),
+                    JoystickController,
+                )
+                and controller.connected
+                and controller.input_id == input_id
+            ),
+            None,
+        )
 
     def _load_config(self, config: dict):
         self._custom_names = {

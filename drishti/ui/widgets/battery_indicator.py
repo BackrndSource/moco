@@ -2,7 +2,14 @@
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class BatteryBar(QWidget):
@@ -63,29 +70,43 @@ class BatteryBar(QWidget):
 class BatteryIndicator(QWidget):
     """Compact battery indicator suitable for overlays and standalone panels."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, compact: bool = False):
         super().__init__(parent)
         self._animation_phase = 0
         self._charging = False
-        self.setFixedSize(130, 48)
+        self.compact = bool(compact)
+        if self.compact:
+            self.setFixedHeight(26)
+            self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        else:
+            self.setFixedSize(130, 48)
         self.setStyleSheet(
             "background-color: rgba(45, 45, 45, 180); border-radius: 7px;"
         )
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 5, 8, 5)
-        layout.setSpacing(3)
+        if self.compact:
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(6, 3, 6, 3)
+            layout.setSpacing(4)
+        else:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(8, 5, 8, 5)
+            layout.setSpacing(3)
 
-        info_layout = QHBoxLayout()
-        info_layout.setContentsMargins(0, 0, 0, 0)
-        info_layout.setSpacing(4)
+        info_layout = QHBoxLayout() if not self.compact else layout
+        if not self.compact:
+            info_layout.setContentsMargins(0, 0, 0, 0)
+            info_layout.setSpacing(4)
 
         self.percent_label = QLabel("0%")
         self.percent_label.setStyleSheet(
-            "color: #F44336; font-size: 18px; font-weight: bold; background: transparent;"
+            "color: #F44336; font-size: 12px; font-weight: bold; background: transparent;"
+            if self.compact
+            else "color: #F44336; font-size: 18px; font-weight: bold; background: transparent;"
         )
         info_layout.addWidget(self.percent_label)
-        info_layout.addStretch()
+        if not self.compact:
+            info_layout.addStretch()
 
         self.charging_indicator = QLabel("")
         self.charging_indicator.setFixedWidth(14)
@@ -100,29 +121,46 @@ class BatteryIndicator(QWidget):
             "color: #ccc; font-size: 11px; background: transparent;"
         )
         self.voltage_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        info_layout.addWidget(self.voltage_label)
-        layout.addLayout(info_layout)
+        if self.compact:
+            self.voltage_label.hide()
+        else:
+            info_layout.addWidget(self.voltage_label)
+        if not self.compact:
+            layout.addLayout(info_layout)
 
         self.bar = BatteryBar()
-        layout.addWidget(self.bar)
+        if self.compact:
+            self.bar.setFixedWidth(30)
+            layout.insertWidget(1, self.bar)
+            layout.setSizeConstraint(QLayout.SetFixedSize)
+        else:
+            layout.addWidget(self.bar)
 
-    def set_battery(self, level: int, voltage: float, charging: bool):
-        level = max(0, min(100, int(level)))
+    def set_battery(
+        self,
+        level: int | None,
+        voltage: float | None,
+        charging: bool | None,
+    ):
+        level = max(0, min(100, int(level))) if level is not None else None
         self._charging = bool(charging)
-        self.percent_label.setText(f"{level}%")
-        if level > 50:
+        self.percent_label.setText(f"{level}%" if level is not None else "--")
+        if level is None:
+            color = "#aeb8b8"
+        elif level > 50:
             color = "#4CAF50"
         elif level > 20:
             color = "#FFC107"
         else:
             color = "#F44336"
         self.percent_label.setStyleSheet(
-            f"color: {color}; font-size: 18px; font-weight: bold; background: transparent;"
+            f"color: {color}; font-size: {12 if self.compact else 18}px; "
+            "font-weight: bold; background: transparent;"
         )
-        self.voltage_label.setText(f"{voltage:.1f}V")
-        self.bar.set_level(level)
-        self.bar.set_charging(charging)
-        self._update_charging_indicator(charging)
+        self.voltage_label.setText(f"{voltage:.1f}V" if voltage is not None else "--V")
+        self.bar.set_level(level if level is not None else 0)
+        self.bar.set_charging(self._charging)
+        self._update_charging_indicator(self._charging)
 
     def advance_animation(self):
         self._animation_phase = (self._animation_phase + 1) % 4
@@ -137,5 +175,6 @@ class BatteryIndicator(QWidget):
         colors = ("#4CAF50", "#8BC34A", "#CDDC39", "#FFEB3B")
         self.charging_indicator.setText("⚡")
         self.charging_indicator.setStyleSheet(
-            f"color: {colors[self._animation_phase]}; font-size: 14px; background: transparent;"
+            f"color: {colors[self._animation_phase]}; "
+            f"font-size: {11 if self.compact else 14}px; background: transparent;"
         )

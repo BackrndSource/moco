@@ -19,6 +19,8 @@ class MotionControlLogic(QObject):
     direction_state_changed = pyqtSignal(str, bool)
     stop_state_changed = pyqtSignal(bool)
     emergency_stop_state_changed = pyqtSignal(bool)
+    speed_percent_changed = pyqtSignal(int)
+    joystick_input_changed = pyqtSignal(float, float)
 
     MOVEMENT_ACTIONS = (
         ControllerAction.MOVE_FORWARD,
@@ -55,6 +57,27 @@ class MotionControlLogic(QObject):
     @property
     def velocity(self) -> tuple[float, float]:
         return self._velocity
+
+    @property
+    def active_actions(self) -> frozenset[ControllerAction]:
+        return frozenset(self._action_sources)
+
+    @property
+    def stop_active(self) -> bool:
+        return bool(self._stop_sources)
+
+    @property
+    def emergency_stop_active(self) -> bool:
+        return bool(self._emergency_stop_sources)
+
+    @property
+    def joystick_input(self) -> tuple[float, float]:
+        if not self._joystick_inputs:
+            return 0.0, 0.0
+        _, turn, forward = max(
+            self._joystick_inputs.values(), key=lambda input_state: input_state[0]
+        )
+        return turn, forward
 
     def set_action(self, action: ControllerAction | str, source: str, pressed: bool):
         """Apply a digital controller or panel action from a named source."""
@@ -130,6 +153,7 @@ class MotionControlLogic(QObject):
             self._stop_timer.stop()
             self._clear_directions()
             self._joystick_inputs.clear()
+            self.joystick_input_changed.emit(0.0, 0.0)
             if self.motor_enabled:
                 self.motor_enabled = False
                 self.motor_state_changed.emit(False)
@@ -152,6 +176,7 @@ class MotionControlLogic(QObject):
         turn = max(-1.0, min(1.0, float(turn)))
         forward = max(-1.0, min(1.0, float(forward)))
         self._joystick_inputs[source] = (self._input_order, turn, forward)
+        self.joystick_input_changed.emit(turn, forward)
         self._resolve_movement()
 
     def clear_input_source(self, source: str):
@@ -180,11 +205,17 @@ class MotionControlLogic(QObject):
             self.emergency_stop_state_changed.emit(False)
             self._on_emergency_stop_state_changed(False)
 
-        self._joystick_inputs.pop(source, None)
+        had_joystick_input = self._joystick_inputs.pop(source, None) is not None
+        if had_joystick_input:
+            self.joystick_input_changed.emit(*self.joystick_input)
         self._resolve_movement()
 
     def set_speed_percent(self, value: int):
-        self.speed_percent = max(0, min(100, int(value)))
+        value = max(0, min(100, int(value)))
+        if value == self.speed_percent:
+            return
+        self.speed_percent = value
+        self.speed_percent_changed.emit(value)
         self._resolve_movement()
 
     def set_motor_enabled(self, enabled: bool):
@@ -248,6 +279,7 @@ class MotionControlLogic(QObject):
         self._stop_sources.clear()
         self._emergency_stop_sources.clear()
         self._joystick_inputs.clear()
+        self.joystick_input_changed.emit(0.0, 0.0)
         self.stop_state_changed.emit(False)
         self.emergency_stop_state_changed.emit(False)
         if self.motor_enabled:

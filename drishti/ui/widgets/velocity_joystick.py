@@ -68,8 +68,8 @@ class VelocityJoystick(QWidget):
             center.y() - self._y * travel_radius,
         )
         thumb_radius = self._thumb_radius()
-        painter.setPen(QColor("#81C784"))
-        painter.setBrush(QColor("#4CAF50"))
+        painter.setPen(QColor("#63b8aa"))
+        painter.setBrush(QColor("#329586"))
         painter.drawEllipse(thumb, thumb_radius, thumb_radius)
 
     def mousePressEvent(self, event):

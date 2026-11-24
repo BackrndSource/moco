@@ -65,7 +65,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self._selection_mode = selection_mode
         self._allow_empty_selection = allow_empty_selection
         self._column_count = column_count
-        self._cards: dict[str, QAbstractButton] = {}
+        self._cards: dict[str, QWidget] = {}
         self._selected_keys: set[str] = set()
 
         layout = QVBoxLayout(self)
@@ -147,10 +147,13 @@ class AbstractCardList(QWidget, Generic[ItemT]):
 
         for index, (item, key) in enumerate(zip(items, keys)):
             card = self._create_card(item)
-            if not isinstance(card, QAbstractButton):
-                raise TypeError("_create_card() must return a QAbstractButton")
+            if not isinstance(card, QWidget):
+                raise TypeError("_create_card() must return a QWidget")
             selectable = self._selection_mode is not CardSelectionMode.NONE
-            card.setCheckable(False)
+            if selectable and not isinstance(card, QAbstractButton):
+                raise TypeError("Selectable cards must be QAbstractButton widgets")
+            if isinstance(card, QAbstractButton):
+                card.setCheckable(False)
             self._cards[key] = card
             if selectable:
                 card.clicked.connect(
@@ -160,7 +163,8 @@ class AbstractCardList(QWidget, Generic[ItemT]):
                 )
             row, column = divmod(index, self._column_count)
             self._cards_layout.addWidget(card, row, column)
-            self._set_card_selected(card, key in selected)
+            if isinstance(card, QAbstractButton):
+                self._set_card_selected(card, key in selected)
         self._selected_keys = set(selected)
         self._cards_layout.setRowStretch(
             (len(items) + self._column_count - 1) // self._column_count,

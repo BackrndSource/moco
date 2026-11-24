@@ -1,31 +1,23 @@
 """
-Telemetry thread for receiving sensor data from SangamIO daemon.
+Maintain one SangamIO TCP session and decode its sensor datagrams.
 
-Protocol Architecture:
-- **TCP (port 5555)**: Commands + registration for UDP streaming
-- **UDP (port 5555 by default)**: Receives sensor data via unicast
-
-Connection Flow:
-1. Bind the UDP socket before registering the client
-2. Connect via TCP to SangamIO (registers client IP for UDP streaming)
-3. SangamIO starts sending UDP unicast packets to this client
-4. TCP connection kept alive for sending commands
-5. On TCP disconnect, UDP streaming stops
-
-This design eliminates network flooding - only registered clients receive data.
+The application shares a UDP receiver between robot sessions because all
+robots stream to the same local UDP port. Standalone callers can still let this
+thread bind and receive UDP itself by omitting ``udp_receiver``.
 """
 
-import socket
-import struct
 import json
 import logging
 import os
+import select
+import socket
+import struct
+import sys
 from datetime import datetime
+
 from PyQt5.QtCore import QThread, pyqtSignal
 
 # Import protobuf definitions
-import sys
-
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from proto import sangamio_pb2
 
@@ -38,8 +30,8 @@ TCP_COMMAND_PORT = 5555  # TCP commands + registration; default SangamIO UDP por
 class TelemetryThread(QThread):
     """Background thread for receiving telemetry from SangamIO.
 
-    Binds the UDP receive port before registering via TCP, then receives
-    sensor data via UDP unicast. TCP stays open for commands.
+    TCP stays open for commands and client registration. Sensor datagrams are
+    either received here or routed from the application's shared receiver.
     """
 
     # Signal emitted when new sensor data is received
@@ -53,6 +45,7 @@ class TelemetryThread(QThread):
         host: str,
         port: int = TCP_COMMAND_PORT,
         log_raw_packets: bool = False,
+        udp_receiver=None,
         parent=None,
     ):
         super().__init__(parent)
@@ -63,6 +56,7 @@ class TelemetryThread(QThread):
         self.tcp_socket = None  # TCP socket for sending commands
         self.robot_address = None
         self.log_raw_packets = log_raw_packets
+        self.udp_receiver = udp_receiver
         self.raw_packet_file = None
         self.sensor_data_file = None
         self._packet_count = 0
@@ -78,12 +72,21 @@ class TelemetryThread(QThread):
         # Open log files if enabled
         if self.log_raw_packets:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            raw_log_filename = f"raw_packets_{timestamp}.log"
-            sensor_log_filename = f"sensor_data_{timestamp}.log"
+            host_suffix = self.host.replace(".", "_").replace(":", "_")
+            raw_log_filename = f"raw_packets_{host_suffix}_{timestamp}.log"
+            sensor_log_filename = f"sensor_data_{host_suffix}_{timestamp}.log"
             self.raw_packet_file = open(raw_log_filename, "w")
             self.sensor_data_file = open(sensor_log_filename, "w")
             logger.info(f"Raw packet logging enabled: {raw_log_filename}")
             logger.info(f"Sensor data logging enabled: {sensor_log_filename}")
+
+        if self.udp_receiver is not None:
+            self._run_with_shared_receiver()
+            logger.info(
+                "Telemetry thread stopped after receiving %d UDP datagrams",
+                self._udp_datagram_count,
+            )
+            return
 
         while self._running:
             try:
@@ -177,6 +180,63 @@ class TelemetryThread(QThread):
             self._udp_datagram_count,
         )
 
+    def _run_with_shared_receiver(self):
+        """Keep a private TCP session while the shared receiver handles UDP."""
+        while self._running:
+            self.connection_status.emit(
+                False, f"Connecting to {self.host}:{self.tcp_port}..."
+            )
+            if not self._connect_tcp():
+                if self._running:
+                    self.connection_status.emit(
+                        False, "TCP connection failed; retrying..."
+                    )
+                    self.msleep(2000)
+                continue
+
+            peer_address = self.robot_address
+            if not self.udp_receiver.register(peer_address, self):
+                self.connection_status.emit(
+                    False, "Another connection already uses this robot IP."
+                )
+                self._close_tcp_socket()
+                self.msleep(2000)
+                continue
+
+            self.connection_status.emit(
+                True, f"Connected to {self.host} (UDP telemetry active)"
+            )
+            while self._running:
+                self.msleep(500)
+                if not self._is_tcp_connected():
+                    if self._running:
+                        self.connection_status.emit(
+                            False, "TCP disconnected; reconnecting..."
+                        )
+                    break
+
+            self.udp_receiver.unregister(peer_address, self)
+            self._close_tcp_socket()
+            if self._running:
+                self.msleep(1000)
+
+    def _close_tcp_socket(self):
+        tcp_socket = self.tcp_socket
+        self.tcp_socket = None
+        self.robot_address = None
+        if tcp_socket is not None:
+            try:
+                tcp_socket.close()
+            except OSError:
+                pass
+
+    def process_datagram(self, data: bytes):
+        """Decode a routed UDP packet; called by the shared receiver thread."""
+        self._udp_datagram_count += 1
+        message = self._parse_udp_message(data)
+        if message is not None:
+            self._process_message(message)
+
     def _connect_tcp(self) -> bool:
         """Connect TCP socket to register for UDP streaming."""
         try:
@@ -204,31 +264,29 @@ class TelemetryThread(QThread):
 
     def _is_tcp_connected(self) -> bool:
         """Check if TCP socket is still connected."""
-        if not self.tcp_socket:
+        tcp_socket = self.tcp_socket
+        if tcp_socket is None:
             return False
         try:
-            # Use non-blocking check - recv with MSG_PEEK
-            self.tcp_socket.setblocking(False)
-            try:
-                data = self.tcp_socket.recv(1, socket.MSG_PEEK)
-                # If recv returns empty, connection was closed
-                if data == b"":
-                    return False
-            except BlockingIOError:
-                # No data available but connection is alive
-                pass
-            except ConnectionResetError:
+            if tcp_socket.fileno() < 0:
                 return False
-            finally:
-                self.tcp_socket.setblocking(True)
+            readable, _, exceptional = select.select(
+                [tcp_socket], [], [tcp_socket], 0
+            )
+            if exceptional:
+                return False
+            if readable and tcp_socket.recv(1, socket.MSG_PEEK) == b"":
+                return False
             return True
-        except Exception:
+        except (OSError, ValueError):
             return False
 
     def stop(self):
         """Stop the thread."""
         logger.info("Stopping telemetry thread...")
         self._running = False
+        if self.udp_receiver is not None and self.robot_address is not None:
+            self.udp_receiver.unregister(self.robot_address, self)
         if self.udp_socket:
             try:
                 self.udp_socket.close()
@@ -272,7 +330,7 @@ class TelemetryThread(QThread):
         }
         """
         if not self._ensure_tcp_connected():
-            logger.error("Cannot send command: TCP not connected")
+            logger.debug("Skipping command because TCP is not connected")
             return False
 
         try:

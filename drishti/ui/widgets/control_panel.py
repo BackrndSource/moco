@@ -235,10 +235,12 @@ class ControlPanel(QWidget):
         self,
         parent=None,
         stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
+        motion_logic: MotionControlLogic | None = None,
     ):
         super().__init__(parent)
         self.setFixedWidth(250)
         self.stop_repeat_interval_ms = stop_repeat_interval_ms
+        self.motion_logic = motion_logic
         self._setup_ui()
 
     def _setup_ui(self):
@@ -267,7 +269,8 @@ class ControlPanel(QWidget):
         # === Motion Control (TOP) ===
         self.motion_group = CollapsibleGroup("Motion Control")
         self.motion_control = MotionControlWidget(
-            stop_repeat_interval_ms=self.stop_repeat_interval_ms
+            stop_repeat_interval_ms=self.stop_repeat_interval_ms,
+            logic=self.motion_logic,
         )
         self.motion_control.motor_command_requested.connect(
             self.motor_command_requested.emit

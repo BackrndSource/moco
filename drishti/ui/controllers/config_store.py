@@ -2,11 +2,11 @@
 
 import json
 import logging
-import os
-import tempfile
 from pathlib import Path
 
 from PyQt5.QtCore import QStandardPaths
+
+from ui.persistence.json_file_store import JsonFileStore
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +24,15 @@ class ControllerConfigStore:
             if not config_dir:
                 raise OSError("The system did not provide an app config directory")
             path = Path(config_dir) / "controllers.json"
-        self.path = Path(path)
+        self._file = JsonFileStore(path)
+
+    @property
+    def path(self) -> Path:
+        return self._file.path
 
     def load(self) -> dict:
         try:
-            with self.path.open("r", encoding="utf-8") as config_file:
-                data = json.load(config_file)
+            data = self._file.load()
         except FileNotFoundError:
             return self._empty_config()
         except (json.JSONDecodeError, UnicodeDecodeError) as error:
@@ -90,25 +93,7 @@ class ControllerConfigStore:
     def save(self, data: dict):
         payload = dict(data)
         payload["schema_version"] = self.SCHEMA_VERSION
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                "w",
-                encoding="utf-8",
-                dir=self.path.parent,
-                prefix=f"{self.path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as config_file:
-                temp_path = Path(config_file.name)
-                json.dump(payload, config_file, ensure_ascii=False, indent=2)
-                config_file.write("\n")
-            os.replace(temp_path, self.path)
-        except OSError:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
-            raise
+        self._file.save(payload)
 
     @classmethod
     def _empty_config(cls) -> dict:

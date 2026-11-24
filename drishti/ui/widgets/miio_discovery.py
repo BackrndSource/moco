@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.threads.miio_discovery_thread import MIIO_PORT, MiioDiscoveryThread
-from ui.robot_manager import Robot, RobotManager
+from ui.robots import Robot, RobotManager
 from ui.widgets.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
@@ -257,13 +257,7 @@ class MiioDiscoveryWidget(QWidget):
         device = self._devices.get(address)
         if device is None:
             return False
-        self.robot_manager.add(
-            Robot(
-                ip=device.address,
-                device_id=device.device_id,
-                timestamp=device.timestamp,
-            )
-        )
+        self.robot_manager.add(Robot(ip=device.address))
         self.status_label.setText(f"{device.address} añadido al manager.")
         return True
 

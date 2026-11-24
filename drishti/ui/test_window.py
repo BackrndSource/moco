@@ -6,12 +6,9 @@ Connects to SangamIO for telemetry and controls.
 """
 
 import ipaddress
-import json
 
-from PyQt5.QtCore import Qt, pyqtSlot, QEvent, pyqtSignal
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtCore import Qt, pyqtSlot, pyqtSignal
 from PyQt5.QtWidgets import (
-    QApplication,
     QComboBox,
     QMainWindow,
     QMessageBox,
@@ -28,7 +25,7 @@ from PyQt5.QtGui import QFont, QKeyEvent
 import logging
 
 from ui.threads.telemetry_thread import TelemetryThread
-from ui.robot_manager import RobotManager
+from ui.robots import RobotManager
 from ui.controllers.manager import ControllerManager
 from ui.controllers.models import (
     ControllerAction,
@@ -167,6 +164,9 @@ class TestWindow(QMainWindow):
         main_layout.addLayout(controller_layout)
         if self.robot_manager is not None:
             self.robot_manager.robots_changed.connect(self._refresh_robot_choices)
+            self.robot_manager.robots_changed.connect(
+                self._on_managed_robot_registry_changed
+            )
         self._refresh_robot_choices(
             self.robot_manager.robots if self.robot_manager is not None else ()
         )
@@ -197,15 +197,12 @@ class TestWindow(QMainWindow):
 
         # Control panel (right side, fixed width) - dark theme
         self.control_panel = ControlPanel()
+        self._test_motion_logic = self.control_panel.motion_control.logic
+        self._using_manager_session = False
+        self._motion_output_handlers_connected = False
         self.control_panel.setStyleSheet("background-color: #2d2d2d;")
         self.control_panel.command_requested.connect(self._on_panel_command)
-        self.control_panel.velocity_command.connect(self._on_motion_velocity)
-        self.control_panel.motor_command_requested.connect(
-            self._send_drive_motor_command
-        )
-        self.control_panel.emergency_stop_requested.connect(
-            self._trigger_emergency_stop
-        )
+        self._set_motion_output_handlers(True)
         self._sync_mouse_joystick_mode()
         content_layout.addWidget(self.control_panel, 0)  # Stretch factor 0 (fixed)
 
@@ -219,11 +216,55 @@ class TestWindow(QMainWindow):
         self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
         self.status_bar.addPermanentWidget(self.connection_status_label)
 
-        # Ensure arrow keys go to main window for robot control
         self.setFocusPolicy(Qt.StrongFocus)
-        application = QApplication.instance()
-        if application is not None:
-            application.installEventFilter(self)
+        if self.robot_manager is not None:
+            self.robot_manager.robot_removed.connect(
+                self._on_managed_robot_removed
+            )
+            self.robot_manager.robot_state_changed.connect(
+                self._on_managed_robot_state_changed
+            )
+            self.robot_manager.robot_sensors_received.connect(
+                self._on_managed_robot_sensors_received
+            )
+
+    @pyqtSlot(str)
+    def _on_managed_robot_removed(self, ip: str):
+        if not self._using_manager_session or ip != self.robot_ip:
+            return
+        self.control_panel.motion_control.set_logic(self._test_motion_logic)
+        self._set_motion_output_handlers(True)
+        self._using_manager_session = False
+        self.robot_ip = None
+        self.telemetry_thread = None
+        self._set_motors_off()
+        self._set_connection_controls(False)
+        self.connection_status_label.setText("Sin robot seleccionado")
+        self.connection_status_label.setStyleSheet(
+            "color: #666; font-weight: bold;"
+        )
+        self.status_bar.showMessage("El robot fue quitado del manager")
+
+    def _set_motion_output_handlers(self, enabled: bool):
+        if enabled == self._motion_output_handlers_connected:
+            return
+        connections = (
+            (self.control_panel.velocity_command, self._on_motion_velocity),
+            (
+                self.control_panel.motor_command_requested,
+                self._send_drive_motor_command,
+            ),
+            (
+                self.control_panel.emergency_stop_requested,
+                self._trigger_emergency_stop,
+            ),
+        )
+        for signal, slot in connections:
+            if enabled:
+                signal.connect(slot)
+            else:
+                signal.disconnect(slot)
+        self._motion_output_handlers_connected = enabled
 
     def _create_title_bar(self):
         """Create application title bar."""
@@ -252,6 +293,11 @@ class TestWindow(QMainWindow):
                 self.robot_ip,
                 self.port,
                 log_raw_packets=self.log_raw_packets,
+                udp_receiver=(
+                    self.robot_manager.telemetry_receiver
+                    if self.robot_manager is not None
+                    else None
+                ),
             )
             self.telemetry_thread.sensor_data_received.connect(self._on_sensor_data)
             self.telemetry_thread.connection_status.connect(self._on_connection_status)
@@ -262,6 +308,41 @@ class TestWindow(QMainWindow):
             self.connection_status_label.setText("Connection Failed")
             self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
             self.status_bar.showMessage(f"Error: {e}")
+
+    def _on_managed_robot_registry_changed(self, _robots):
+        if (
+            self.robot_ip is not None
+            and self.robot_manager is not None
+            and self.robot_manager.get(self.robot_ip) is not None
+            and not self._using_manager_session
+        ):
+            self._attach_to_managed_robot()
+
+    def _attach_to_managed_robot(self):
+        """Reuse the manager's persistent session when this IP is registered."""
+        if self.robot_ip is None or self.robot_manager is None:
+            return
+        thread = self.telemetry_thread
+        if thread is not None:
+            self._trigger_emergency_stop()
+            self._clear_controller_input_state(self.controller_id)
+            try:
+                thread.connection_status.disconnect(self._on_connection_status)
+                thread.sensor_data_received.disconnect(self._on_sensor_data)
+            except (TypeError, RuntimeError):
+                pass
+            thread.stop()
+            self.telemetry_thread = None
+        self._using_manager_session = True
+        self.port = self.robot_manager.port
+        self._set_motion_output_handlers(False)
+        self.control_panel.motion_control.set_logic(
+            self.robot_manager.get_motion_logic(self.robot_ip)
+        )
+        self.port_selector.setValue(self.port)
+        self._on_managed_robot_state_changed(
+            self.robot_ip, self.robot_manager.get_state(self.robot_ip)
+        )
 
     def connect_to_robot(self, robot_ip, port=5555):
         """Connect to a robot explicitly selected from a discovery view."""
@@ -277,14 +358,33 @@ class TestWindow(QMainWindow):
 
         self.stop_telemetry()
         self.robot_ip = robot_ip
-        self.port = port
+        managed_robot = (
+            self.robot_manager.get(robot_ip)
+            if self.robot_manager is not None
+            else None
+        )
+        self._using_manager_session = managed_robot is not None
+        if self._using_manager_session:
+            self._attach_to_managed_robot()
+        else:
+            self.port = port
+            self.control_panel.motion_control.set_logic(self._test_motion_logic)
+            self._set_motion_output_handlers(True)
         self.robot_selector.setCurrentText(robot_ip)
-        self.port_selector.setValue(port)
+        self.port_selector.setValue(self.port)
         self.setWindowTitle(f"Drishti Sensor - CRL-200S ({robot_ip})")
-        self.connection_status_label.setText("Connecting...")
-        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
+        if self._using_manager_session:
+            self._on_managed_robot_state_changed(
+                robot_ip, self.robot_manager.get_state(robot_ip)
+            )
+        else:
+            self.connection_status_label.setText("Connecting...")
+            self.connection_status_label.setStyleSheet(
+                "color: #666; font-weight: bold;"
+            )
         self._set_connection_controls(True)
-        self._start_telemetry()
+        if not self._using_manager_session:
+            self._start_telemetry()
         return True
 
     def _refresh_robot_choices(self, robots):
@@ -311,11 +411,21 @@ class TestWindow(QMainWindow):
     def stop_telemetry(self):
         """Stop telemetry and clear the active robot selection."""
         thread = self.telemetry_thread
-        if thread is not None and self.robot_ip is not None:
+        if self._using_manager_session and self.robot_ip is not None:
+            motion = self.robot_manager.get_motion_logic(self.robot_ip)
+            if motion is not None:
+                self._clear_controller_input_state(self.controller_id)
+                source = "test-window:disconnect"
+                motion.set_action(ControllerAction.EMERGENCY_STOP, source, True)
+                motion.set_action(ControllerAction.EMERGENCY_STOP, source, False)
+            self.control_panel.motion_control.set_logic(self._test_motion_logic)
+            self._set_motion_output_handlers(True)
+        elif thread is not None and self.robot_ip is not None:
             self._trigger_emergency_stop()
         self.telemetry_thread = None
         if thread is not None:
             thread.stop()
+        self._using_manager_session = False
         self._set_motors_off()
         self.robot_ip = None
         self._set_connection_controls(False)
@@ -331,8 +441,38 @@ class TestWindow(QMainWindow):
     @pyqtSlot(dict)
     def _on_sensor_data(self, data: dict):
         """Handle sensor data from telemetry thread."""
-        if self.robot_ip is None:
+        if self.robot_ip is None or self._using_manager_session:
             return
+        self._update_sensor_view(data)
+
+    @pyqtSlot(str, object)
+    def _on_managed_robot_sensors_received(self, ip: str, data: dict):
+        if not self._using_manager_session or ip != self.robot_ip:
+            return
+        self._update_sensor_view(data)
+
+    @pyqtSlot(str, object)
+    def _on_managed_robot_state_changed(self, ip: str, state):
+        if not self._using_manager_session or ip != self.robot_ip or state is None:
+            return
+        if state.connection == "connected":
+            self.connection_status_label.setText(f"Connected to {ip}")
+            self.connection_status_label.setStyleSheet(
+                "color: #83d6a0; font-weight: bold;"
+            )
+        elif state.connection == "connecting":
+            self.connection_status_label.setText("Connecting to SangamIO...")
+            self.connection_status_label.setStyleSheet(
+                "color: #e2c56e; font-weight: bold;"
+            )
+        else:
+            self.connection_status_label.setText("Disconnected · retrying")
+            self.connection_status_label.setStyleSheet(
+                "color: #e59b9b; font-weight: bold;"
+            )
+        self.status_bar.showMessage(state.message, 3000)
+
+    def _update_sensor_view(self, data: dict):
 
         # Update 3D robot view with new sensor values
         self.robot_3d_view.update_sensors(data)
@@ -387,7 +527,7 @@ class TestWindow(QMainWindow):
     @pyqtSlot(bool, str)
     def _on_connection_status(self, connected: bool, message: str):
         """Handle connection status changes."""
-        if self.robot_ip is None:
+        if self.robot_ip is None or self._using_manager_session:
             return
         if connected:
             self.connection_status_label.setText(f"Connected to {self.robot_ip}")
@@ -401,52 +541,22 @@ class TestWindow(QMainWindow):
         self.status_bar.showMessage(message, 3000)
         logger.info(message)
 
-    def eventFilter(self, obj, event):
-        """Route focused keyboard input through the configured controller map."""
-        if (
-            self.isVisible()
-            and isinstance(obj, QWidget)
-            and (obj is self or self.isAncestorOf(obj))
-            and self.controller_id == "system:keyboard"
-            and event.type() in (QEvent.KeyPress, QEvent.KeyRelease)
-        ):
-            focus = QApplication.focusWidget()
-            if isinstance(focus, (QLineEdit, QComboBox, QSpinBox)):
-                return super().eventFilter(obj, event)
-            if event.type() == QEvent.KeyPress:
-                if self._handle_keyboard_event(event, pressed=True):
-                    return True
-            else:
-                if self._handle_keyboard_event(event, pressed=False):
-                    return True
-        return super().eventFilter(obj, event)
-
-    @staticmethod
-    def _keyboard_binding_keys(binding: str) -> tuple[int, ...]:
-        try:
-            keys = json.loads(binding)
-        except json.JSONDecodeError:
-            return ()
-        if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
-            return ()
-        parsed_keys = [QKeySequence(key, QKeySequence.PortableText) for key in keys]
-        return tuple(int(key[0]) for key in parsed_keys if key.count() == 1)
-
     @staticmethod
     def _event_key(event: QKeyEvent) -> int:
         return event.key()
 
     def _handle_keyboard_event(self, event: QKeyEvent, pressed: bool):
         key = self._event_key(event)
-        if not key or self.controller_manager is None:
+        if (
+            not key
+            or self.controller_manager is None
+            or self.controller_id != "system:keyboard"
+        ):
             return False
         if pressed:
             if event.isAutoRepeat():
                 return False
-            actions_for_key = set()
-            for action, binding in self.controller_manager.keyboard_bindings.items():
-                if key in self._keyboard_binding_keys(binding):
-                    actions_for_key.add(action)
+            actions_for_key = self.controller_manager.keyboard_actions_for_key(key)
             self._keyboard_actions_by_key[event.key()] = actions_for_key
             for action in actions_for_key:
                 active_count = self._keyboard_action_counts.get(action, 0)
@@ -523,7 +633,7 @@ class TestWindow(QMainWindow):
         )
 
     def _controller_input_source(self, controller_id: str | None = None) -> str:
-        return f"controller:{controller_id or self.controller_id}"
+        return f"test:controller:{controller_id or self.controller_id}"
 
     def _clear_controller_input_state(self, controller_id: str | None = None):
         source = self._controller_input_source(controller_id)
@@ -534,6 +644,11 @@ class TestWindow(QMainWindow):
         self._joystick_actions.clear()
         self._joystick_axes.clear()
         self.control_panel.motion_control.set_joystick_position(0.0, 0.0)
+
+    def clear_keyboard_input(self):
+        """Release held Qt keyboard actions after keyboard focus is lost."""
+        if self.controller_id == "system:keyboard":
+            self._clear_controller_input_state(self.controller_id)
 
     def _on_joystick_controls_changed(self, controller_id: str, controls):
         if controller_id != self.controller_id or self.controller_manager is None:
@@ -690,6 +805,15 @@ class TestWindow(QMainWindow):
     def _send_command(self, command: dict):
         """Send a command to the robot via existing telemetry connection."""
         if self.robot_ip is None:
+            return
+        if (
+            self.robot_manager is not None
+            and self.robot_manager.get(self.robot_ip) is not None
+        ):
+            if self.robot_manager.send_command(self.robot_ip, command):
+                logger.debug("Command sent: %s", command)
+            else:
+                self.status_bar.showMessage("Command failed: not connected", 3000)
             return
         if self.telemetry_thread:
             if self.telemetry_thread.send_command(command):

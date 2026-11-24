@@ -23,7 +23,7 @@ from ui.threads.discovery_thread import (
     DiscoveryThread,
     detect_local_network,
 )
-from ui.robot_manager import Robot, RobotManager
+from ui.robots import Robot, RobotManager
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
@@ -349,19 +349,6 @@ class LanDiscoveryWidget(QWidget):
         device = self._devices.get(address)
         if device is None:
             return False
-        open_ports = frozenset(
-            port
-            for port, is_open in (
-                (self.port, device.sangamio_open),
-                (22, device.ssh_open),
-            )
-            if is_open
-        )
-        self.robot_manager.add(
-            Robot(
-                ip=device.address,
-                open_ports=open_ports,
-            )
-        )
+        self.robot_manager.add(Robot(ip=device.address))
         self.status_label.setText(f"{device.address} añadido al manager.")
         return True

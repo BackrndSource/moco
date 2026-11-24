@@ -30,13 +30,20 @@ class DirectionalPad(QWidget):
         layout.setAlignment(Qt.AlignCenter)
         style = """
             QPushButton {
-                background-color: #555;
-                color: #e0e0e0;
-                border: none;
-                border-radius: 3px;
+                background-color: #252a2b;
+                color: #d7dede;
+                border: 1px solid #41494b;
+                border-radius: 5px;
             }
-            QPushButton:hover { background-color: #666; }
-            QPushButton:pressed { background-color: #4CAF50; }
+            QPushButton:hover {
+                background-color: #2d3435;
+                border-color: #53605f;
+            }
+            QPushButton:pressed, QPushButton[controllerActive="true"] {
+                background-color: #285d56;
+                border-color: #329586;
+                color: #ffffff;
+            }
         """
 
         for direction, (glyph, action, row, column) in self.DIRECTIONS.items():

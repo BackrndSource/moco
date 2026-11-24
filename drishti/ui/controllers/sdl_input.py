@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class SDLInput(QObject):
-    """Publish hot-plugged SDL2 joysticks and input from the selected device."""
+    """Publish hot-plugged SDL2 joysticks and input from selected devices."""
 
     devices_changed = pyqtSignal(object)
     axes_changed = pyqtSignal(str, object)
@@ -29,14 +29,8 @@ class SDLInput(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._sdl = None
-        self._selected_device_id: str | None = None
-        self._joystick = None
-        self._opened_device_id: str | None = None
-        self._axes: tuple[str, ...] = ()
-        self._button_count = 0
-        self._hat_count = 0
-        self._last_axes = None
-        self._last_controls = None
+        self._selected_device_ids: set[str] = set()
+        self._joysticks: dict[str, dict] = {}
         self._last_devices = None
         self._timer = QTimer(self)
         self._timer.setInterval(self.SAMPLE_INTERVAL_MS)
@@ -55,7 +49,7 @@ class SDLInput(QObject):
                 raise RuntimeError(self._error(sdl))
             self._sdl = sdl
             self._refresh_devices()
-            self._open_selected_joystick()
+            self._open_selected_joysticks()
             self._timer.start()
         except Exception as error:
             logger.exception("Could not start SDL2 input")
@@ -67,18 +61,24 @@ class SDLInput(QObject):
         sdl = self._sdl
         if sdl is None:
             return
-        self._close_joystick()
+        self._close_joysticks()
         sdl.SDL_Quit()
         self._sdl = None
 
     def select_device(self, device_id: str | None):
-        if device_id == self._selected_device_id:
+        """Compatibility wrapper for callers selecting one joystick."""
+        self.select_devices(() if device_id is None else (device_id,))
+
+    def select_devices(self, device_ids):
+        selected = {str(device_id) for device_id in device_ids if device_id is not None}
+        if selected == self._selected_device_ids:
             return
-        self._selected_device_id = device_id
+        self._selected_device_ids = selected
         if self._sdl is None:
             return
-        self._close_joystick()
-        self._open_selected_joystick()
+        for device_id in set(self._joysticks) - selected:
+            self._close_joystick(device_id)
+        self._open_selected_joysticks()
 
     def _poll_events(self):
         sdl = self._sdl
@@ -93,22 +93,13 @@ class SDLInput(QObject):
                     sdl.SDL_JOYDEVICEREMOVED,
                 ):
                     devices_changed = True
-                if (
-                    event.type == sdl.SDL_JOYDEVICEREMOVED
-                    and str(event.jdevice.which) == self._opened_device_id
-                ):
-                    self._close_joystick()
-                if (
-                    event.type == sdl.SDL_JOYDEVICEADDED
-                    and self._device_instance_id(event.jdevice.which)
-                    == self._selected_device_id
-                ):
-                    self._open_selected_joystick()
+                if event.type == sdl.SDL_JOYDEVICEREMOVED:
+                    self._close_joystick(str(event.jdevice.which))
 
             if devices_changed:
                 self._refresh_devices()
-                self._open_selected_joystick()
-            self._publish_selected_joystick_state()
+                self._open_selected_joysticks()
+            self._publish_selected_joystick_states()
         except Exception as error:
             logger.exception("SDL2 input polling failed")
             self.error_occurred.emit(str(error))
@@ -179,86 +170,93 @@ class SDLInput(QObject):
         instance_id = sdl.SDL_JoystickGetDeviceInstanceID(device_index)
         return str(instance_id) if instance_id >= 0 else None
 
-    def _open_selected_joystick(self):
+    def _open_selected_joysticks(self):
         sdl = self._sdl
-        selected_id = self._selected_device_id
-        if sdl is None or selected_id is None or self._joystick is not None:
+        if sdl is None:
             return
-        try:
-            instance_id = int(selected_id)
-        except (TypeError, ValueError):
-            return
-        device_index = next(
-            (
-                index
-                for index in range(max(0, sdl.SDL_NumJoysticks()))
-                if sdl.SDL_JoystickGetDeviceInstanceID(index) == instance_id
-            ),
-            None,
-        )
-        if device_index is None:
-            return
-        joystick = sdl.SDL_JoystickOpen(device_index)
-        if not joystick:
-            logger.warning(
-                "Could not open SDL2 joystick %s: %s",
-                selected_id,
-                self._error(sdl),
+        open_device_ids = set(self._joysticks)
+        for selected_id in self._selected_device_ids - open_device_ids:
+            try:
+                instance_id = int(selected_id)
+            except (TypeError, ValueError):
+                continue
+            device_index = next(
+                (
+                    index
+                    for index in range(max(0, sdl.SDL_NumJoysticks()))
+                    if sdl.SDL_JoystickGetDeviceInstanceID(index) == instance_id
+                ),
+                None,
             )
-            return
-        self._joystick = joystick
-        self._opened_device_id = selected_id
-        axis_count = max(0, sdl.SDL_JoystickNumAxes(joystick))
-        self._axes = tuple(
-            f"axis_{index}" for index in range(min(axis_count, self.MAX_AXES))
-        )
-        self._button_count = max(0, sdl.SDL_JoystickNumButtons(joystick))
-        self._hat_count = max(0, sdl.SDL_JoystickNumHats(joystick))
-        self._last_axes = None
-        self._last_controls = None
-        self._publish_selected_joystick_state()
+            if device_index is None:
+                continue
+            joystick = sdl.SDL_JoystickOpen(device_index)
+            if not joystick:
+                logger.warning(
+                    "Could not open SDL2 joystick %s: %s",
+                    selected_id,
+                    self._error(sdl),
+                )
+                continue
+            axis_count = max(0, sdl.SDL_JoystickNumAxes(joystick))
+            self._joysticks[selected_id] = {
+                "joystick": joystick,
+                "axes": tuple(
+                    f"axis_{index}"
+                    for index in range(min(axis_count, self.MAX_AXES))
+                ),
+                "button_count": max(0, sdl.SDL_JoystickNumButtons(joystick)),
+                "hat_count": max(0, sdl.SDL_JoystickNumHats(joystick)),
+                "last_axes": None,
+                "last_controls": None,
+            }
 
-    def _publish_selected_joystick_state(self):
+    def _publish_selected_joystick_states(self):
         sdl = self._sdl
-        joystick = self._joystick
-        if sdl is None or joystick is None:
+        if sdl is None or not self._joysticks:
             return
         sdl.SDL_JoystickUpdate()
-        axes = {
-            axis: self._normalize_axis(sdl.SDL_JoystickGetAxis(joystick, index))
-            for index, axis in enumerate(self._axes)
-        }
-        controls = [
-            JoystickControl(JoystickControlKind.BUTTON, index)
-            for index in range(self._button_count)
-            if sdl.SDL_JoystickGetButton(joystick, index)
-        ]
-        for index in range(self._hat_count):
-            direction = self._hat_direction(
-                sdl, sdl.SDL_JoystickGetHat(joystick, index)
-            )
-            if direction is not None:
-                controls.append(
-                    JoystickControl(JoystickControlKind.HAT, index, direction)
+        for device_id, state in self._joysticks.items():
+            joystick = state["joystick"]
+            axes = {
+                axis: self._normalize_axis(
+                    sdl.SDL_JoystickGetAxis(joystick, index)
                 )
-        controls = tuple(controls)
-        if axes != self._last_axes:
-            self._last_axes = axes
-            self.axes_changed.emit(self._opened_device_id, axes)
-        if controls != self._last_controls:
-            self._last_controls = controls
-            self.controls_changed.emit(self._opened_device_id, controls)
+                for index, axis in enumerate(state["axes"])
+            }
+            controls = [
+                JoystickControl(JoystickControlKind.BUTTON, index)
+                for index in range(state["button_count"])
+                if sdl.SDL_JoystickGetButton(joystick, index)
+            ]
+            for index in range(state["hat_count"]):
+                direction = self._hat_direction(
+                    sdl, sdl.SDL_JoystickGetHat(joystick, index)
+                )
+                if direction is not None:
+                    controls.append(
+                        JoystickControl(JoystickControlKind.HAT, index, direction)
+                    )
+            controls = tuple(controls)
+            if axes != state["last_axes"]:
+                state["last_axes"] = axes
+                self.axes_changed.emit(device_id, axes)
+            if controls != state["last_controls"]:
+                state["last_controls"] = controls
+                self.controls_changed.emit(device_id, controls)
 
-    def _close_joystick(self):
-        if self._sdl is not None and self._joystick is not None:
-            self._sdl.SDL_JoystickClose(self._joystick)
-        self._joystick = None
-        self._opened_device_id = None
-        self._axes = ()
-        self._button_count = 0
-        self._hat_count = 0
-        self._last_axes = None
-        self._last_controls = None
+    def _close_joystick(self, device_id: str):
+        state = self._joysticks.pop(device_id, None)
+        if state is None:
+            return
+        if self._sdl is not None:
+            self._sdl.SDL_JoystickClose(state["joystick"])
+        self.axes_changed.emit(device_id, {})
+        self.controls_changed.emit(device_id, ())
+
+    def _close_joysticks(self):
+        for device_id in tuple(self._joysticks):
+            self._close_joystick(device_id)
 
     @staticmethod
     def _hat_direction(sdl, value: int) -> JoystickHatDirection | None:

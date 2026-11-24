@@ -72,18 +72,18 @@ class ValueSlider(QWidget):
         self._slider.valueChanged.connect(self._on_value_changed)
         self._slider.setStyleSheet("""
             QSlider::groove:horizontal {
-                background: #444;
+                background: #343a3b;
                 height: 6px;
                 border-radius: 3px;
             }
             QSlider::handle:horizontal {
-                background: #4CAF50;
+                background: #329586;
                 width: 14px;
                 margin: -4px 0;
                 border-radius: 7px;
             }
             QSlider::sub-page:horizontal {
-                background: #4CAF50;
+                background: #287c70;
                 border-radius: 3px;
             }
         """)
@@ -91,7 +91,7 @@ class ValueSlider(QWidget):
 
         self._value_label = QLabel()
         self._value_label.setStyleSheet(
-            "color: #4CAF50; font-size: 10px; font-weight: bold;"
+            "color: #8ed0c4; font-size: 10px; font-weight: bold;"
         )
         value_text_width = max(
             self._value_label.fontMetrics().horizontalAdvance(
