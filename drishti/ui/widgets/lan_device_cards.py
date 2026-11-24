@@ -18,38 +18,38 @@ from ui.widgets.abstract_card_list import (
 
 
 @dataclass(frozen=True)
-class DiscoveredRobotItem:
+class LanDeviceItem:
     address: str
     sangamio_open: bool
     ssh_open: bool
 
 
-class DiscoveredRobotCard(QPushButton):
+class LanDeviceCard(QPushButton):
     """Horizontal network-device card with clear port availability states."""
 
     activated = pyqtSignal(str)
 
-    def __init__(self, item: DiscoveredRobotItem, sangamio_port: int, parent=None):
+    def __init__(self, item: LanDeviceItem, sangamio_port: int, parent=None):
         super().__init__(parent)
         self._address = item.address
-        self.setObjectName("discoveredRobotCard")
+        self.setObjectName("lanDeviceCard")
         self.setCheckable(True)
         self.setMinimumHeight(70)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("""
-            QPushButton#discoveredRobotCard {
+            QPushButton#lanDeviceCard {
                 text-align: left;
                 background-color: #202526;
                 border: 1px solid #3a4042;
                 border-radius: 10px;
                 padding: 6px;
             }
-            QPushButton#discoveredRobotCard:hover {
+            QPushButton#lanDeviceCard:hover {
                 background-color: #272e2f;
                 border-color: #53605f;
             }
-            QPushButton#discoveredRobotCard[selected="true"] {
+            QPushButton#lanDeviceCard[selected="true"] {
                 background-color: #203a36;
                 border: 1px solid #329586;
             }
@@ -118,7 +118,7 @@ class DiscoveredRobotCard(QPushButton):
             self.activated.emit(self._address)
 
 
-class DiscoveredRobotCardList(AbstractCardList[DiscoveredRobotItem]):
+class LanDeviceCardList(AbstractCardList[LanDeviceItem]):
     """Robot-specific visuals built on shared card-list selection behavior."""
 
     robot_activated = pyqtSignal(str)
@@ -133,10 +133,10 @@ class DiscoveredRobotCardList(AbstractCardList[DiscoveredRobotItem]):
             parent=parent,
         )
 
-    def _item_key(self, item: DiscoveredRobotItem) -> str:
+    def _item_key(self, item: LanDeviceItem) -> str:
         return item.address
 
-    def _create_card(self, item: DiscoveredRobotItem) -> DiscoveredRobotCard:
-        card = DiscoveredRobotCard(item, self._sangamio_port)
+    def _create_card(self, item: LanDeviceItem) -> LanDeviceCard:
+        card = LanDeviceCard(item, self._sangamio_port)
         card.activated.connect(self.robot_activated)
         return card

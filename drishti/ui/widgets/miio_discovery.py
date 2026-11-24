@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.threads.miio_discovery_thread import MIIO_PORT, MiioDiscoveryThread
-from ui.widgets.miio_robot_cards import MiioRobotCardList, MiioRobotItem
+from ui.widgets.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 
@@ -30,7 +30,7 @@ class MiioDiscoveryWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.broadcast_address = "255.255.255.255"
-        self._devices: dict[str, MiioRobotItem] = {}
+        self._devices: dict[str, MiioDeviceItem] = {}
         self.discovery_thread = None
         self.scan_in_progress = False
         self.next_scan_at = None
@@ -85,7 +85,7 @@ class MiioDiscoveryWidget(QWidget):
         results_layout = QVBoxLayout(results_group)
         results_layout.setSpacing(10)
         self.status_label = QLabel("Preparado para enviar el broadcast Miio.")
-        self.results_cards = MiioRobotCardList()
+        self.results_cards = MiioDeviceCardList()
         results_layout.addWidget(self.results_cards, 1)
 
         footer = QHBoxLayout()
@@ -181,14 +181,14 @@ class MiioDiscoveryWidget(QWidget):
 
     def _show_results(self, results: List[Tuple[str, int, int]]):
         for address, device_id, timestamp in results:
-            self._devices[address] = MiioRobotItem(address, device_id, timestamp)
+            self._devices[address] = MiioDeviceItem(address, device_id, timestamp)
         if results:
             self.status_label.setText(f"Actualizados {len(results)} dispositivo(s)")
         else:
             self.status_label.setText("No se encontraron dispositivos Miio.")
-        self._refresh_robot_cards()
+        self._refresh_device_cards()
 
-    def _refresh_robot_cards(self):
+    def _refresh_device_cards(self):
         devices = sorted(
             self._devices.values(),
             key=lambda item: tuple(int(part) for part in item.address.split(".")),

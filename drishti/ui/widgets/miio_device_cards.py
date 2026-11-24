@@ -9,34 +9,34 @@ from ui.widgets.abstract_card_list import AbstractCardList, CardSelectionMode
 
 
 @dataclass(frozen=True)
-class MiioRobotItem:
+class MiioDeviceItem:
     address: str
     device_id: int
     timestamp: int
 
 
-class MiioRobotCard(QPushButton):
+class MiioDeviceCard(QPushButton):
     """Horizontal device card with its IP, device ID, and Miio timestamp."""
 
-    def __init__(self, item: MiioRobotItem, parent=None):
+    def __init__(self, item: MiioDeviceItem, parent=None):
         super().__init__(parent)
-        self.setObjectName("discoveredRobotCard")
+        self.setObjectName("miioDeviceCard")
         self.setMinimumHeight(70)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("""
-            QPushButton#discoveredRobotCard {
+            QPushButton#miioDeviceCard {
                 text-align: left;
                 background-color: #202526;
                 border: 1px solid #3a4042;
                 border-radius: 10px;
                 padding: 6px;
             }
-            QPushButton#discoveredRobotCard:hover {
+            QPushButton#miioDeviceCard:hover {
                 background-color: #272e2f;
                 border-color: #53605f;
             }
-            QPushButton#discoveredRobotCard[selected="true"] {
+            QPushButton#miioDeviceCard[selected="true"] {
                 background-color: #203a36;
                 border: 1px solid #329586;
             }
@@ -70,19 +70,19 @@ class MiioRobotCard(QPushButton):
         layout.addLayout(details, 1)
 
 
-class MiioRobotCardList(AbstractCardList[MiioRobotItem]):
+class MiioDeviceCardList(AbstractCardList[MiioDeviceItem]):
     """Miio device cards using the shared discovery-list styling and layout."""
 
     def __init__(self, column_count: int = 4, parent=None):
         super().__init__(
             "Aún no se han encontrado dispositivos.",
-            CardSelectionMode.NONE,
+            CardSelectionMode.SINGLE,
             column_count=column_count,
             parent=parent,
         )
 
-    def _item_key(self, item: MiioRobotItem) -> str:
+    def _item_key(self, item: MiioDeviceItem) -> str:
         return item.address
 
-    def _create_card(self, item: MiioRobotItem) -> MiioRobotCard:
-        return MiioRobotCard(item)
+    def _create_card(self, item: MiioDeviceItem) -> MiioDeviceCard:
+        return MiioDeviceCard(item)

@@ -12,10 +12,10 @@ from .controller_cards import (
     ControllerCardItem,
     ControllerCardList,
 )
-from .robot_cards import (
-    DiscoveredRobotCard,
-    DiscoveredRobotCardList,
-    DiscoveredRobotItem,
+from .lan_device_cards import (
+    LanDeviceCard,
+    LanDeviceCardList,
+    LanDeviceItem,
 )
 
 __all__ = [
@@ -30,7 +30,7 @@ __all__ = [
     'ControllerCard',
     'ControllerCardItem',
     'ControllerCardList',
-    'DiscoveredRobotCard',
-    'DiscoveredRobotCardList',
-    'DiscoveredRobotItem',
+    'LanDeviceCard',
+    'LanDeviceCardList',
+    'LanDeviceItem',
 ]

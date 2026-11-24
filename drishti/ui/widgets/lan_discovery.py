@@ -25,10 +25,10 @@ from ui.threads.discovery_thread import (
 )
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
-from ui.widgets.robot_cards import DiscoveredRobotCardList, DiscoveredRobotItem
+from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
 
 
-class RobotDiscoveryWidget(QWidget):
+class LanDiscoveryWidget(QWidget):
     """Scan the current private subnet and select a robot for the Test tab."""
 
     robot_selected = pyqtSignal(str, int)
@@ -36,7 +36,7 @@ class RobotDiscoveryWidget(QWidget):
     def __init__(self, port: int = 5555, parent=None):
         super().__init__(parent)
         self.port = port
-        self._robots: dict[str, DiscoveredRobotItem] = {}
+        self._devices: dict[str, LanDeviceItem] = {}
         self.local_ip = ""
         self.discovery_thread = None
         self.scan_in_progress = False
@@ -102,7 +102,7 @@ class RobotDiscoveryWidget(QWidget):
         results_layout.setSpacing(10)
         self.status_label = QLabel("Preparando detección de red...")
 
-        self.results_cards = DiscoveredRobotCardList(self.port)
+        self.results_cards = LanDeviceCardList(self.port)
         self.results_cards.selection_changed.connect(self._update_selection_state)
         self.results_cards.robot_activated.connect(self._select_robot_by_address)
         results_layout.addWidget(self.results_cards, 1)
@@ -269,7 +269,7 @@ class RobotDiscoveryWidget(QWidget):
 
     def _show_results(self, results: List[Tuple[str, bool, bool]]):
         for address, sangamio_open, ssh_open in results:
-            self._robots[address] = DiscoveredRobotItem(
+            self._devices[address] = LanDeviceItem(
                 address=address,
                 sangamio_open=sangamio_open,
                 ssh_open=ssh_open,
@@ -278,30 +278,30 @@ class RobotDiscoveryWidget(QWidget):
         if results:
             self.status_label.setText(f"Actualizados {len(results)} dispositivo(s)")
         else:
-            self._robots = {
-                address: DiscoveredRobotItem(
+            self._devices = {
+                address: LanDeviceItem(
                     address=address,
                     sangamio_open=False,
                     ssh_open=False,
                 )
-                for address in self._robots
+                for address in self._devices
             }
             self.status_label.setText(f"No se encontraron dispositivos")
-        self._refresh_robot_cards()
+        self._refresh_device_cards()
 
-    def _refresh_robot_cards(self):
+    def _refresh_device_cards(self):
         selected_keys = tuple(
-            key for key in self.results_cards.selected_keys if key in self._robots
+            key for key in self.results_cards.selected_keys if key in self._devices
         )
         robots = sorted(
-            self._robots.values(),
+            self._devices.values(),
             key=lambda robot: tuple(int(part) for part in robot.address.split(".")),
         )
         self.results_cards.set_items(robots, selected_keys=selected_keys)
         self._update_selection_state(self.results_cards.selected_keys)
 
     def _clear_results(self):
-        self._robots.clear()
+        self._devices.clear()
         self.results_cards.set_items([])
         self.use_button.setEnabled(False)
         self.status_label.setText("Lista de dispositivos limpiada.")
@@ -309,7 +309,7 @@ class RobotDiscoveryWidget(QWidget):
     def _update_selection_state(self, selected_keys: tuple[str, ...] = ()):
         if not selected_keys:
             selected_keys = self.results_cards.selected_keys
-        selected = self._robots.get(selected_keys[0]) if selected_keys else None
+        selected = self._devices.get(selected_keys[0]) if selected_keys else None
         self.use_button.setEnabled(selected is not None and selected.sangamio_open)
 
     def _show_error(self, message: str):
@@ -321,6 +321,6 @@ class RobotDiscoveryWidget(QWidget):
             self._select_robot_by_address(selected_keys[0])
 
     def _select_robot_by_address(self, address: str):
-        robot = self._robots.get(address)
-        if robot is not None and robot.sangamio_open:
+        device = self._devices.get(address)
+        if device is not None and device.sangamio_open:
             self.robot_selected.emit(address, self.port)
