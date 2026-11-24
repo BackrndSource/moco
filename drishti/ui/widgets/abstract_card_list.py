@@ -6,8 +6,8 @@ from typing import Generic, TypeVar
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractButton,
-    QButtonGroup,
     QLabel,
+    QGridLayout,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -28,8 +28,9 @@ ItemT = TypeVar("ItemT")
 class AbstractCardList(QWidget, Generic[ItemT]):
     """Base list for selectable cards with shared selection and scroll logic.
 
-    Subclasses provide a stable string key for each item and a checkable button
-    widget that presents it. Selection changes emit a tuple of selected keys.
+    Subclasses provide a stable string key for each item and a button widget
+    that presents it. Selection changes emit a tuple of selected keys; cards
+    receive a ``selected`` dynamic property for their visual state.
     """
 
     selection_changed = pyqtSignal(object)
@@ -47,18 +48,25 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         empty_message: str,
         selection_mode: CardSelectionMode = CardSelectionMode.SINGLE,
         allow_empty_selection: bool = False,
+        column_count: int = 1,
         parent=None,
     ):
         if type(self) is AbstractCardList:
             raise TypeError("AbstractCardList must be subclassed")
         if not isinstance(selection_mode, CardSelectionMode):
             raise ValueError(f"Unknown card selection mode: {selection_mode!r}")
+        if (
+            not isinstance(column_count, int)
+            or isinstance(column_count, bool)
+            or column_count < 1
+        ):
+            raise ValueError("Card list column count must be a positive integer.")
         super().__init__(parent)
         self._selection_mode = selection_mode
         self._allow_empty_selection = allow_empty_selection
-        self._button_group = QButtonGroup(self)
-        self._button_group.setExclusive(selection_mode is CardSelectionMode.SINGLE)
+        self._column_count = column_count
         self._cards: dict[str, QAbstractButton] = {}
+        self._selected_keys: set[str] = set()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -68,9 +76,12 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self.scroll_area.setStyleSheet("QScrollArea { border: none; }")
 
         self._container = QWidget()
-        self._cards_layout = QVBoxLayout(self._container)
+        self._cards_layout = QGridLayout(self._container)
         self._cards_layout.setContentsMargins(0, 2, 0, 2)
-        self._cards_layout.setSpacing(8)
+        self._cards_layout.setHorizontalSpacing(8)
+        self._cards_layout.setVerticalSpacing(8)
+        for column in range(column_count):
+            self._cards_layout.setColumnStretch(column, 1)
         self._empty_label = QLabel(empty_message)
         self._empty_label.setWordWrap(True)
         self.scroll_area.setWidget(self._container)
@@ -78,7 +89,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
 
     @property
     def selected_keys(self) -> tuple[str, ...]:
-        return tuple(key for key, card in self._cards.items() if card.isChecked())
+        return tuple(key for key in self._cards if key in self._selected_keys)
 
     def set_items(
         self,
@@ -92,28 +103,30 @@ class AbstractCardList(QWidget, Generic[ItemT]):
             raise ValueError("Card list item keys must be non-empty and unique.")
         item_keys = set(keys)
 
+        for row in range(self._cards_layout.rowCount()):
+            self._cards_layout.setRowStretch(row, 0)
         while self._cards_layout.count():
             entry = self._cards_layout.takeAt(0)
             widget = entry.widget()
             if widget is self._empty_label:
                 widget.setParent(None)
             elif widget is not None:
-                self._button_group.removeButton(widget)
                 widget.deleteLater()
         self._cards.clear()
+        self._selected_keys.clear()
 
         if not items:
-            self._cards_layout.addWidget(self._empty_label)
-            self._cards_layout.addStretch(1)
+            self._cards_layout.addWidget(
+                self._empty_label, 0, 0, 1, self._column_count
+            )
+            self._cards_layout.setRowStretch(1, 1)
             return ()
 
         if selected_keys is None:
             selected = (
                 {keys[0]}
-                if (
-                    self._selection_mode is CardSelectionMode.SINGLE
-                    and not self._allow_empty_selection
-                )
+                if self._selection_mode is not CardSelectionMode.NONE
+                and not self._allow_empty_selection
                 else set()
             )
         else:
@@ -125,27 +138,65 @@ class AbstractCardList(QWidget, Generic[ItemT]):
                 selected = {next(key for key in keys if key in selected)}
             elif not self._allow_empty_selection:
                 selected = {keys[0]}
+        elif (
+            self._selection_mode is CardSelectionMode.MULTIPLE
+            and not self._allow_empty_selection
+            and not selected
+        ):
+            selected = {keys[0]}
 
-        for item, key in zip(items, keys):
+        for index, (item, key) in enumerate(zip(items, keys)):
             card = self._create_card(item)
             if not isinstance(card, QAbstractButton):
                 raise TypeError("_create_card() must return a QAbstractButton")
             selectable = self._selection_mode is not CardSelectionMode.NONE
-            card.setCheckable(selectable)
-            if selectable:
-                self._button_group.addButton(card)
+            card.setCheckable(False)
             self._cards[key] = card
             if selectable:
                 card.clicked.connect(
-                    lambda _checked=False: self.selection_changed.emit(
-                        self.selected_keys
+                    lambda _checked=False, card_key=key: self._handle_card_clicked(
+                        card_key
                     )
                 )
-            self._cards_layout.addWidget(card)
-            if selectable:
-                card.setChecked(key in selected)
-        self._cards_layout.addStretch(1)
+            row, column = divmod(index, self._column_count)
+            self._cards_layout.addWidget(card, row, column)
+            self._set_card_selected(card, key in selected)
+        self._selected_keys = set(selected)
+        self._cards_layout.setRowStretch(
+            (len(items) + self._column_count - 1) // self._column_count,
+            1,
+        )
         return self.selected_keys
+
+    def _handle_card_clicked(self, key: str):
+        if self._selection_mode is CardSelectionMode.NONE:
+            return
+
+        if self._selection_mode is CardSelectionMode.SINGLE:
+            if key in self._selected_keys:
+                if self._allow_empty_selection:
+                    self._selected_keys.clear()
+            else:
+                self._selected_keys = {key}
+        elif key in self._selected_keys:
+            if self._allow_empty_selection or len(self._selected_keys) > 1:
+                self._selected_keys.remove(key)
+        else:
+            self._selected_keys.add(key)
+
+        for card_key, card in self._cards.items():
+            self._set_card_selected(card, card_key in self._selected_keys)
+
+        self.selection_changed.emit(self.selected_keys)
+
+    @staticmethod
+    def _set_card_selected(card: QAbstractButton, selected: bool):
+        if card.property("selected") == selected:
+            return
+        card.setProperty("selected", selected)
+        card.style().unpolish(card)
+        card.style().polish(card)
+        card.update()
 
     def _item_key(self, item: ItemT) -> str:
         raise NotImplementedError

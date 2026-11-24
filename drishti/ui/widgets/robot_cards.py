@@ -49,7 +49,7 @@ class DiscoveredRobotCard(QPushButton):
                 background-color: #272e2f;
                 border-color: #53605f;
             }
-            QPushButton#discoveredRobotCard:checked {
+            QPushButton#discoveredRobotCard[selected="true"] {
                 background-color: #203a36;
                 border: 1px solid #329586;
             }
@@ -123,12 +123,13 @@ class DiscoveredRobotCardList(AbstractCardList[DiscoveredRobotItem]):
 
     robot_activated = pyqtSignal(str)
 
-    def __init__(self, sangamio_port: int, parent=None):
+    def __init__(self, sangamio_port: int, column_count: int = 4, parent=None):
         self._sangamio_port = sangamio_port
         super().__init__(
             "Aún no se han encontrado dispositivos.",
             CardSelectionMode.SINGLE,
             allow_empty_selection=True,
+            column_count=column_count,
             parent=parent,
         )
 

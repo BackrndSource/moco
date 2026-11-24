@@ -54,7 +54,7 @@ class ControllerCard(QPushButton):
                 background-color: #272e2f;
                 border-color: #53605f;
             }
-            QPushButton#controllerCard:checked {
+            QPushButton#controllerCard[selected="true"] {
                 background-color: #203a36;
                 border: 1px solid #329586;
             }
