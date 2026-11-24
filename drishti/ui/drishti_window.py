@@ -4,6 +4,8 @@ from PyQt5.QtWidgets import QMainWindow, QTabWidget
 
 from ui.controllers.manager import ControllerManager
 from ui.main_window import MainWindow
+from ui.robot_manager import RobotManager
+from ui.test_window import TestWindow
 from ui.widgets.controller_settings import ControllerSettingsWidget
 from ui.widgets.lan_discovery import LanDiscoveryWidget
 from ui.widgets.miio_discovery import MiioDiscoveryWidget
@@ -14,7 +16,6 @@ class DrishtiWindow(QMainWindow):
 
     def __init__(
         self,
-        robot_ip: str,
         port: int,
         log_raw_packets: bool,
     ):
@@ -22,6 +23,7 @@ class DrishtiWindow(QMainWindow):
         self.setWindowTitle("Drishti - Robots")
         self.resize(1100, 800)
         self.setStyleSheet("QMainWindow { background-color: #181a1b; }")
+        self.robot_manager = RobotManager(parent=self)
 
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
@@ -44,14 +46,22 @@ class DrishtiWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.controller_manager = ControllerManager(parent=self)
-        self.test_tab = MainWindow(
-            robot_ip=robot_ip,
+        self.main_tab = MainWindow(self.robot_manager)
+        self.test_tab = TestWindow(
             port=port,
             log_raw_packets=log_raw_packets,
+            robot_manager=self.robot_manager,
         )
-        self.lan_discovery_tab = LanDiscoveryWidget(port=port)
-        self.miio_discovery_tab = MiioDiscoveryWidget()
-        self.lan_discovery_tab.robot_selected.connect(self._connect_to_robot)
+        self.lan_discovery_tab = LanDiscoveryWidget(
+            port=port, robot_manager=self.robot_manager
+        )
+        self.miio_discovery_tab = MiioDiscoveryWidget(
+            port=port, robot_manager=self.robot_manager
+        )
+        self.lan_discovery_tab.device_selected.connect(self._connect_to_robot)
+        self.miio_discovery_tab.device_selected.connect(self._connect_to_robot)
+        self.lan_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
+        self.miio_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.controller_settings_tab = ControllerSettingsWidget(self.controller_manager)
         self.controller_settings_tab.preview_controller_changed.connect(
             self._on_preview_controller_changed
@@ -66,17 +76,27 @@ class DrishtiWindow(QMainWindow):
             self.controller_settings_tab.show_input_error
         )
 
+        self.tabs.addTab(self.main_tab, "Robots")
         self.tabs.addTab(self.test_tab, "Test")
         self.tabs.addTab(self.lan_discovery_tab, "Descubrir LAN")
         self.tabs.addTab(self.miio_discovery_tab, "Descubrir Miio")
         self.tabs.addTab(self.controller_settings_tab, "Controles")
+        self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
 
     def _connect_to_robot(self, robot_ip: str, port: int):
-        self.test_tab.connect_to_robot(robot_ip, port)
-        self.tabs.setCurrentWidget(self.test_tab)
+        if self.test_tab.connect_to_robot(robot_ip, port):
+            self.tabs.setCurrentWidget(self.test_tab)
+
+    def _show_robots_tab(self):
+        self.tabs.setCurrentWidget(self.main_tab)
 
     def _handle_tab_changed(self, index: int):
+        current_tab = self.tabs.widget(index)
+        if self._active_tab is self.test_tab and current_tab is not self.test_tab:
+            self.test_tab.stop_telemetry()
+        self._active_tab = current_tab
+
         is_controller_tab = self.tabs.widget(index) is self.controller_settings_tab
         controller_id = (
             self.controller_settings_tab.preview_controller_id

@@ -121,7 +121,7 @@ class LanDeviceCard(QPushButton):
 class LanDeviceCardList(AbstractCardList[LanDeviceItem]):
     """Robot-specific visuals built on shared card-list selection behavior."""
 
-    robot_activated = pyqtSignal(str)
+    device_activated = pyqtSignal(str)
 
     def __init__(self, sangamio_port: int, column_count: int = 4, parent=None):
         self._sangamio_port = sangamio_port
@@ -138,5 +138,5 @@ class LanDeviceCardList(AbstractCardList[LanDeviceItem]):
 
     def _create_card(self, item: LanDeviceItem) -> LanDeviceCard:
         card = LanDeviceCard(item, self._sangamio_port)
-        card.activated.connect(self.robot_activated)
+        card.activated.connect(self.device_activated)
         return card

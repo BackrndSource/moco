@@ -4,7 +4,7 @@ import math
 import time
 from typing import List, Tuple
 
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QDoubleSpinBox,
@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.threads.miio_discovery_thread import MIIO_PORT, MiioDiscoveryThread
+from ui.robot_manager import Robot, RobotManager
 from ui.widgets.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
@@ -27,8 +28,15 @@ from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 class MiioDiscoveryWidget(QWidget):
     """Discover devices that respond to the Miio hello broadcast."""
 
-    def __init__(self, parent=None):
+    device_selected = pyqtSignal(str, int)
+    robots_tab_requested = pyqtSignal()
+
+    def __init__(
+        self, port: int = 5555, robot_manager: RobotManager | None = None, parent=None
+    ):
         super().__init__(parent)
+        self.port = port
+        self.robot_manager = robot_manager
         self.broadcast_address = "255.255.255.255"
         self._devices: dict[str, MiioDeviceItem] = {}
         self.discovery_thread = None
@@ -86,6 +94,8 @@ class MiioDiscoveryWidget(QWidget):
         results_layout.setSpacing(10)
         self.status_label = QLabel("Preparado para enviar el broadcast Miio.")
         self.results_cards = MiioDeviceCardList()
+        self.results_cards.selection_changed.connect(self._update_selection_state)
+        self.results_cards.device_activated.connect(self._on_card_activated)
         results_layout.addWidget(self.results_cards, 1)
 
         footer = QHBoxLayout()
@@ -93,6 +103,14 @@ class MiioDiscoveryWidget(QWidget):
         self.clear_button.clicked.connect(self._clear_results)
         footer.addWidget(self.clear_button)
         footer.addStretch()
+        self.use_button = QPushButton("Test")
+        self.use_button.setEnabled(False)
+        self.use_button.clicked.connect(self._select_device)
+        footer.addWidget(self.use_button)
+        self.add_to_manager_button = QPushButton("Añadir al manager")
+        self.add_to_manager_button.setEnabled(False)
+        self.add_to_manager_button.clicked.connect(self._add_selected_to_manager)
+        footer.addWidget(self.add_to_manager_button)
         results_layout.addLayout(footer)
         content_layout.addWidget(results_group, 1)
         layout.addWidget(content, 1)
@@ -189,16 +207,65 @@ class MiioDiscoveryWidget(QWidget):
         self._refresh_device_cards()
 
     def _refresh_device_cards(self):
+        selected_keys = tuple(
+            key for key in self.results_cards.selected_keys if key in self._devices
+        )
         devices = sorted(
             self._devices.values(),
             key=lambda item: tuple(int(part) for part in item.address.split(".")),
         )
-        self.results_cards.set_items(devices)
+        self.results_cards.set_items(devices, selected_keys=selected_keys)
+        self._update_selection_state(self.results_cards.selected_keys)
 
     def _clear_results(self):
         self._devices.clear()
         self.results_cards.set_items([])
+        self.use_button.setEnabled(False)
+        self.add_to_manager_button.setEnabled(False)
         self.status_label.setText("Lista de dispositivos limpiada.")
+
+    def _update_selection_state(self, selected_keys: tuple[str, ...] = ()):
+        if not selected_keys:
+            selected_keys = self.results_cards.selected_keys
+        selected = bool(selected_keys and selected_keys[0] in self._devices)
+        self.use_button.setEnabled(selected)
+        self.add_to_manager_button.setEnabled(
+            selected and self.robot_manager is not None
+        )
+
+    def _select_device(self, *_args):
+        selected_keys = self.results_cards.selected_keys
+        if selected_keys:
+            self._select_device_by_address(selected_keys[0])
+
+    def _select_device_by_address(self, address: str):
+        if address in self._devices:
+            self.device_selected.emit(address, self.port)
+
+    def _on_card_activated(self, address: str):
+        if self._add_device_to_manager(address):
+            self.robots_tab_requested.emit()
+
+    def _add_selected_to_manager(self, *_args):
+        selected_keys = self.results_cards.selected_keys
+        if selected_keys and self._add_device_to_manager(selected_keys[0]):
+            self.status_label.setText(f"{selected_keys[0]} añadido al manager.")
+
+    def _add_device_to_manager(self, address: str) -> bool:
+        if self.robot_manager is None:
+            return False
+        device = self._devices.get(address)
+        if device is None:
+            return False
+        self.robot_manager.add(
+            Robot(
+                ip=device.address,
+                device_id=device.device_id,
+                timestamp=device.timestamp,
+            )
+        )
+        self.status_label.setText(f"{device.address} añadido al manager.")
+        return True
 
     def _show_error(self, message: str):
         self.status_label.setText(f"Error durante el broadcast Miio: {message}")

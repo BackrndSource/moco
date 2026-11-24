@@ -14,31 +14,32 @@ SDL2 bindings and native libraries are installed with `PySDL2` and `pysdl2-dll`.
 
 ## Usage
 
-Launch Sensor mode with the default robot address:
+Launch Drishti. Robots are selected from the discovery tabs when needed:
 
 ```bash
 python drishti_ui.py
 ```
 
-Connection settings and raw packet logging can be changed from the command line:
+The SangamIO port and raw packet logging can be changed from the command line:
 
 ```bash
-python drishti_ui.py --robot 192.168.68.101 --port 5555
+python drishti_ui.py --port 5555
 ```
 
 Options:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--robot` | `192.168.1.140` | SangamIO hostname or IP |
 | `--port` | `5555` | SangamIO TCP registration and command port |
 | `--log-raw-packets` | disabled | Log raw GD32 status packets |
 | `--verbose` | disabled | Enable debug logging |
 
-The window contains three tabs:
+The window contains these tabs:
 
-- **Test** shows the 3D robot view and hardware controls.
-- **Descubrir robots** scans the local network for SangamIO and SSH ports. Automatic scanning can be enabled or disabled, and the interval is configurable. Discovery does not send robot commands.
+- **Robots** shows devices added from discovery. Double-clicking a discovery card adds it to this list.
+- **Test** shows the 3D robot view and hardware controls. Select a robot from the manager or enter any IPv4 address, choose a port (default `5555`), then connect or disconnect with the same button. Leaving the tab disconnects the active robot.
+- **Descubrir LAN** scans the local network for SangamIO and SSH ports. Automatic scanning can be enabled or disabled, and the interval is configurable. Discovery does not send robot commands.
+- **Descubrir Miio** discovers compatible devices using a Miio UDP broadcast.
 - **Controles** configures keyboard and joystick mappings. SDL2 reports joystick additions and removals through events, without a periodic device scan. SDL2 axes are identified by index. Joystick preview is limited to this tab and does not send robot commands. Keyboard input comes from Qt while Drishti is focused and cannot distinguish physical keyboards. Controller configuration is saved in the operating system's application config directory as `controllers.json`.
 
 ## Features

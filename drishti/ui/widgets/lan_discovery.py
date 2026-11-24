@@ -23,6 +23,7 @@ from ui.threads.discovery_thread import (
     DiscoveryThread,
     detect_local_network,
 )
+from ui.robot_manager import Robot, RobotManager
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
@@ -31,11 +32,15 @@ from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
 class LanDiscoveryWidget(QWidget):
     """Scan the current private subnet and select a robot for the Test tab."""
 
-    robot_selected = pyqtSignal(str, int)
+    device_selected = pyqtSignal(str, int)
+    robots_tab_requested = pyqtSignal()
 
-    def __init__(self, port: int = 5555, parent=None):
+    def __init__(
+        self, port: int = 5555, robot_manager: RobotManager | None = None, parent=None
+    ):
         super().__init__(parent)
         self.port = port
+        self.robot_manager = robot_manager
         self._devices: dict[str, LanDeviceItem] = {}
         self.local_ip = ""
         self.discovery_thread = None
@@ -83,7 +88,7 @@ class LanDiscoveryWidget(QWidget):
         self.scan_button = QPushButton("Escanear")
         self.scan_button.clicked.connect(self._start_scan)
         controls_layout.addWidget(self.scan_button)
-        self.auto_scan_checkbox = QCheckBox("Escanear periódicamente cada:")
+        self.auto_scan_checkbox = QCheckBox("Auto:")
         self.auto_scan_checkbox.toggled.connect(self._set_automatic_scan)
         controls_layout.addWidget(self.auto_scan_checkbox)
         # controls_layout.addWidget(QLabel("Intervalo:"))
@@ -104,7 +109,7 @@ class LanDiscoveryWidget(QWidget):
 
         self.results_cards = LanDeviceCardList(self.port)
         self.results_cards.selection_changed.connect(self._update_selection_state)
-        self.results_cards.robot_activated.connect(self._select_robot_by_address)
+        self.results_cards.device_activated.connect(self._on_card_activated)
         results_layout.addWidget(self.results_cards, 1)
 
         footer = QHBoxLayout()
@@ -112,10 +117,14 @@ class LanDiscoveryWidget(QWidget):
         self.clear_button.clicked.connect(self._clear_results)
         footer.addWidget(self.clear_button)
         footer.addStretch()
-        self.use_button = QPushButton("Usar en pestaña Test")
+        self.use_button = QPushButton("Test")
         self.use_button.setEnabled(False)
         self.use_button.clicked.connect(self._select_robot)
         footer.addWidget(self.use_button)
+        self.add_to_manager_button = QPushButton("Añadir al manager")
+        self.add_to_manager_button.setEnabled(False)
+        self.add_to_manager_button.clicked.connect(self._add_selected_to_manager)
+        footer.addWidget(self.add_to_manager_button)
         results_layout.addLayout(footer)
         content_layout.addWidget(results_group, 1)
         layout.addWidget(content, 1)
@@ -127,10 +136,6 @@ class LanDiscoveryWidget(QWidget):
         status_layout.addWidget(self.scan_countdown_label)
         status_layout.addWidget(self.status_label, 1)
         layout.addWidget(status_bar)
-
-        self.use_button.setToolTip(
-            f"Solo se puede conectar desde aquí si TCP {self.port} está disponible."
-        )
 
     def _set_automatic_scan(self, enabled: bool):
         if enabled:
@@ -304,13 +309,17 @@ class LanDiscoveryWidget(QWidget):
         self._devices.clear()
         self.results_cards.set_items([])
         self.use_button.setEnabled(False)
+        self.add_to_manager_button.setEnabled(False)
         self.status_label.setText("Lista de dispositivos limpiada.")
 
     def _update_selection_state(self, selected_keys: tuple[str, ...] = ()):
         if not selected_keys:
             selected_keys = self.results_cards.selected_keys
         selected = self._devices.get(selected_keys[0]) if selected_keys else None
-        self.use_button.setEnabled(selected is not None and selected.sangamio_open)
+        self.use_button.setEnabled(selected is not None)
+        self.add_to_manager_button.setEnabled(
+            selected is not None and self.robot_manager is not None
+        )
 
     def _show_error(self, message: str):
         self.status_label.setText(f"Error durante la búsqueda: {message}")
@@ -322,5 +331,37 @@ class LanDiscoveryWidget(QWidget):
 
     def _select_robot_by_address(self, address: str):
         device = self._devices.get(address)
-        if device is not None and device.sangamio_open:
-            self.robot_selected.emit(address, self.port)
+        if device is not None:
+            self.device_selected.emit(address, self.port)
+
+    def _on_card_activated(self, address: str):
+        if self._add_device_to_manager(address):
+            self.robots_tab_requested.emit()
+
+    def _add_selected_to_manager(self, *_args):
+        selected_keys = self.results_cards.selected_keys
+        if selected_keys and self._add_device_to_manager(selected_keys[0]):
+            self.status_label.setText(f"{selected_keys[0]} añadido al manager.")
+
+    def _add_device_to_manager(self, address: str) -> bool:
+        if self.robot_manager is None:
+            return False
+        device = self._devices.get(address)
+        if device is None:
+            return False
+        open_ports = frozenset(
+            port
+            for port, is_open in (
+                (self.port, device.sangamio_open),
+                (22, device.ssh_open),
+            )
+            if is_open
+        )
+        self.robot_manager.add(
+            Robot(
+                ip=device.address,
+                open_ports=open_ports,
+            )
+        )
+        self.status_label.setText(f"{device.address} añadido al manager.")
+        return True

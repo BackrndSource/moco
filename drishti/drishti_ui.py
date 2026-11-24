@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 
 def run_sensor_mode(args):
-    """Run sensor mode - connects to SangamIO for raw sensor data."""
+    """Run Drishti with discovery and on-demand robot testing."""
     from ui.drishti_window import DrishtiWindow
 
     logger.info("Drishti - Sensor Mode")
-    logger.info(f"Connecting to SangamIO at {args.robot}:{args.port}")
+    logger.info("Starting Drishti robot discovery")
     if args.log_raw_packets:
         logger.info("Raw packet logging ENABLED")
 
@@ -31,7 +31,6 @@ def run_sensor_mode(args):
 
     try:
         window = DrishtiWindow(
-            robot_ip=args.robot,
             port=args.port,
             log_raw_packets=args.log_raw_packets,
         )
@@ -54,11 +53,6 @@ def main():
     )
     parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable verbose logging"
-    )
-    parser.add_argument(
-        "--robot",
-        default="192.168.1.140",
-        help="SangamIO hostname or IP address (default: 192.168.1.140)",
     )
     parser.add_argument(
         "--port", type=int, default=5555, help="SangamIO TCP port (default: 5555)"

@@ -1,516 +1,65 @@
-"""
-Main window for Drishti robot visualization application.
+"""Main Drishti tab showing robots stored in the application manager."""
 
-Full-screen 3D wireframe robot visualization with real-time sensor data.
-Connects to SangamIO for telemetry and controls.
-"""
+import ipaddress
 
-from PyQt5.QtCore import Qt, pyqtSlot, QEvent
-from PyQt5.QtWidgets import (
-    QMainWindow,
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QStatusBar,
-)
-from PyQt5.QtGui import QFont, QKeyEvent
-import logging
+from PyQt5.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ui.threads.telemetry_thread import TelemetryThread
-from ui.widgets.robot_3d_view import Robot3DView
-from ui.widgets.control_panel import ControlPanel
-
-logger = logging.getLogger(__name__)
+from ui.robot_manager import RobotManager
+from ui.widgets.managed_robot_cards import ManagedRobotCardList
+from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 
 
-class MainWindow(QMainWindow):
-    """Main application window for sensor mode with robot diagram."""
+class MainWindow(QWidget):
+    """Primary tab for reviewing and managing discovered robots."""
 
-    def __init__(
-        self,
-        robot_ip="192.168.68.101",
-        port=5555,
-        log_raw_packets=False,
-    ):
-        super().__init__()
+    def __init__(self, robot_manager: RobotManager, parent=None):
+        super().__init__(parent)
+        self.robot_manager = robot_manager
+        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
 
-        self.robot_ip = robot_ip
-        self.port = port
-        self.log_raw_packets = log_raw_packets
-        self.telemetry_thread = None
-        self.lidar_enabled = False  # Lidar starts disabled
-        self.side_brush_enabled = False
-        self.main_brush_enabled = False
-        self.vacuum_enabled = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 10)
+        layout.setSpacing(10)
 
-        # Drive control state
-        self.linear_velocity = 0.0
-        self.angular_velocity = 0.0
-        self.motor_enabled = False
-        self.pressed_keys = set()  # Track movement keys for combined motion
+        group = QGroupBox("Robots guardados")
+        group_layout = QVBoxLayout(group)
+        group_layout.setSpacing(10)
+        self.status_label = QLabel()
+        self.robot_cards = ManagedRobotCardList()
+        group_layout.addWidget(self.robot_cards, 1)
 
-        # Initialize UI
-        self.setWindowTitle(f"Drishti Sensor - CRL-200S ({robot_ip})")
-        self.setGeometry(100, 100, 800, 800)
-        self.setStyleSheet("background-color: #1a1a1a;")
+        footer = QHBoxLayout()
+        self.remove_button = QPushButton("Quitar seleccionado")
+        self.remove_button.setEnabled(False)
+        self.remove_button.clicked.connect(self._remove_selected)
+        footer.addWidget(self.remove_button)
+        footer.addStretch()
+        footer.addWidget(self.status_label)
+        group_layout.addLayout(footer)
+        layout.addWidget(group, 1)
 
-        # Create central widget and main layout
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
+        self.robot_cards.selection_changed.connect(self._update_selection)
+        self.robot_manager.robots_changed.connect(self._refresh)
+        self._refresh(self.robot_manager.robots)
 
-        # Title bar
-        title_bar = self._create_title_bar()
-        main_layout.addWidget(title_bar)
-
-        # Content area: robot view (left) + control panel (right)
-        content_layout = QHBoxLayout()
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setSpacing(0)
-
-        # 3D robot view
-        self.robot_3d_view = Robot3DView()
-        content_layout.addWidget(self.robot_3d_view, 1)  # Stretch factor 1 (expands)
-
-        # Control panel (right side, fixed width) - dark theme
-        self.control_panel = ControlPanel()
-        self.control_panel.setStyleSheet("background-color: #2d2d2d;")
-        self.control_panel.command_requested.connect(self._on_panel_command)
-        content_layout.addWidget(self.control_panel, 0)  # Stretch factor 0 (fixed)
-
-        main_layout.addLayout(content_layout, 1)
-
-        # Status bar
-        self.status_bar = QStatusBar()
-        self.status_bar.setStyleSheet("background-color: #252525; color: #aaa;")
-        self.setStatusBar(self.status_bar)
-        self.connection_status_label = QLabel("Connecting...")
-        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
-        self.status_bar.addPermanentWidget(self.connection_status_label)
-
-        # Ensure arrow keys go to main window for robot control
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.installEventFilter(self)
-
-        # Connect to robot
-        self._start_telemetry()
-
-    def _create_title_bar(self):
-        """Create application title bar."""
-        title_widget = QWidget()
-        title_widget.setStyleSheet("background-color: #2d2d2d; padding: 8px;")
-        title_widget.setFixedHeight(50)
-        layout = QVBoxLayout(title_widget)
-        layout.setContentsMargins(15, 5, 15, 5)
-
-        title_label = QLabel("Drishti Sensor - CRL-200S")
-        title_label.setFont(QFont("Arial", 14, QFont.Bold))
-        title_label.setStyleSheet("color: white;")
-        layout.addWidget(title_label)
-
-        return title_widget
-
-    def _start_telemetry(self):
-        """Start telemetry thread to receive sensor data."""
-        try:
-            self.status_bar.showMessage("Connecting to SangamIO...")
-
-            # Create and start telemetry thread
-            self.telemetry_thread = TelemetryThread(
-                self.robot_ip,
-                self.port,
-                log_raw_packets=self.log_raw_packets,
-            )
-            self.telemetry_thread.sensor_data_received.connect(self._on_sensor_data)
-            self.telemetry_thread.connection_status.connect(self._on_connection_status)
-            self.telemetry_thread.start()
-
-        except Exception as e:
-            logger.error(f"Failed to start telemetry: {e}")
-            self.connection_status_label.setText("Connection Failed")
-            self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
-            self.status_bar.showMessage(f"Error: {e}")
-
-    def connect_to_robot(self, robot_ip, port=5555):
-        """Switch the sensor view to another discovered robot."""
-        self.stop_telemetry()
-        self.robot_ip = robot_ip
-        self.port = port
-        self.setWindowTitle(f"Drishti Sensor - CRL-200S ({robot_ip})")
-        self.connection_status_label.setText("Connecting...")
-        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
-        self._start_telemetry()
-
-    def stop_telemetry(self):
-        """Stop the active telemetry connection, if any."""
-        if self.telemetry_thread:
-            self.telemetry_thread.stop()
-            self.telemetry_thread = None
-
-    @pyqtSlot(dict)
-    def _on_sensor_data(self, data: dict):
-        """Handle sensor data from telemetry thread."""
-        # Update 3D robot view with new sensor values
-        self.robot_3d_view.update_sensors(data)
-
-        # Update control panel with sensor data
-        self.control_panel.update_sensors(data)
-
-        # Update status bar with timestamp
-        timestamp = data.get("_timestamp_us", 0)
-        group = data.get("_group_id", "unknown")
-        self.status_bar.showMessage(f"{group} @ {timestamp}", 500)
-
-    @pyqtSlot(dict)
-    def _on_panel_command(self, command: dict):
-        """Handle command from control panel."""
-        self._send_command(command)
-
-        cmd_type = command.get("type", "")
-        component_id = command.get("id", "")
-        action = command.get("action", {})
-        action_type = action.get("type", "") if isinstance(action, dict) else ""
-
-        # Handle ComponentControl commands
-        if cmd_type == "ComponentControl":
-            # Handle lidar enable/disable
-            if component_id == "lidar":
-                if action_type == "Enable":
-                    self.lidar_enabled = True
-                    self.robot_3d_view.set_lidar_enabled(True)
-                    self.status_bar.showMessage("Lidar ENABLED", 2000)
-                elif action_type == "Disable":
-                    self.lidar_enabled = False
-                    self.robot_3d_view.set_lidar_enabled(False)
-                    self.status_bar.showMessage("Lidar DISABLED", 2000)
-                return
-
-            # Handle drive enable/disable
-            if component_id == "drive":
-                if action_type == "Enable":
-                    self.motor_enabled = True
-                    self.status_bar.showMessage("Drive ENABLED", 2000)
-                elif action_type == "Disable":
-                    self.motor_enabled = False
-                    self.status_bar.showMessage("Drive DISABLED", 2000)
-                return
-
-            # Handle actuator commands (vacuum, main_brush, side_brush)
-            if component_id in ("vacuum", "main_brush", "side_brush"):
-                config = action.get("config", {})
-                speed = 0
-                if "speed" in config:
-                    speed_val = config["speed"]
-                    speed = (
-                        speed_val.get("U8", 0)
-                        if isinstance(speed_val, dict)
-                        else speed_val
-                    )
-
-                # Sync main window state with panel
-                if component_id == "vacuum":
-                    self.vacuum_enabled = speed > 0
-                elif component_id == "side_brush":
-                    self.side_brush_enabled = speed > 0
-                elif component_id == "main_brush":
-                    self.main_brush_enabled = speed > 0
-
-                # Map component_id back to actuator for 3D view
-                actuator = component_id if component_id != "main_brush" else "brush"
-                self.robot_3d_view.update_actuator(actuator, speed)
-                self.status_bar.showMessage(f"{component_id}: {speed}%", 2000)
-                return
-
-    @pyqtSlot(bool, str)
-    def _on_connection_status(self, connected: bool, message: str):
-        """Handle connection status changes."""
-        if connected:
-            self.connection_status_label.setText(f"Connected to {self.robot_ip}")
-            self.connection_status_label.setStyleSheet(
-                "color: green; font-weight: bold;"
-            )
-        else:
-            self.connection_status_label.setText("Disconnected")
-            self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
-
-        self.status_bar.showMessage(message, 3000)
-        logger.info(message)
-
-    def eventFilter(self, obj, event):
-        """Intercept movement keys to ensure they control robot movement."""
-        movement_keys = (
-            Qt.Key_Up,
-            Qt.Key_Down,
-            Qt.Key_Left,
-            Qt.Key_Right,
-            Qt.Key_Q,
-            Qt.Key_S,
-            Qt.Key_D,
-            Qt.Key_Z,
+    def _refresh(self, robots):
+        selected = tuple(
+            key for key in self.robot_cards.selected_keys
+            if self.robot_manager.get(key) is not None
         )
-        if event.type() == QEvent.KeyPress:
-            key = event.key()
-            if key in movement_keys:
-                self.keyPressEvent(event)
-                return True  # Event handled, don't propagate to widgets
-        elif event.type() == QEvent.KeyRelease:
-            key = event.key()
-            if key in movement_keys:
-                self.keyReleaseEvent(event)
-                return True
-        return super().eventFilter(obj, event)
-
-    def keyPressEvent(self, event: QKeyEvent):
-        """Handle key press events."""
-        if event.key() == Qt.Key_L:
-            # Toggle lidar
-            self.lidar_enabled = not self.lidar_enabled
-            self.control_panel.set_lidar_enabled(self.lidar_enabled)
-            self.robot_3d_view.set_lidar_enabled(self.lidar_enabled)
-            if self.lidar_enabled:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "lidar",
-                        "action": {"type": "Enable"},
-                    }
-                )
-                self.status_bar.showMessage("Lidar ENABLED", 2000)
-                logger.info("Lidar enabled")
-            else:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "lidar",
-                        "action": {"type": "Disable"},
-                    }
-                )
-                self.status_bar.showMessage("Lidar DISABLED", 2000)
-                logger.info("Lidar disabled")
-            # Toggle side brush
-        elif event.key() == Qt.Key_F:
-            self.side_brush_enabled = not self.side_brush_enabled
-            speed = 100 if self.side_brush_enabled else 0
-            if speed > 0:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "side_brush",
-                        "action": {
-                            "type": "Configure",
-                            "config": {"speed": {"U8": speed}},
-                        },
-                    }
-                )
-            else:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "side_brush",
-                        "action": {"type": "Disable"},
-                    }
-                )
-            self.control_panel.set_actuator_state("side_brush", self.side_brush_enabled)
-            self.robot_3d_view.update_actuator("side_brush", speed)
-            state = "ON" if self.side_brush_enabled else "OFF"
-            self.status_bar.showMessage(f"Side Brush {state}", 2000)
-            logger.info(f"Side brush {state}")
-        elif event.key() == Qt.Key_B:
-            # Toggle main brush (rolling brush)
-            self.main_brush_enabled = not self.main_brush_enabled
-            speed = 100 if self.main_brush_enabled else 0
-            if speed > 0:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "main_brush",
-                        "action": {
-                            "type": "Configure",
-                            "config": {"speed": {"U8": speed}},
-                        },
-                    }
-                )
-            else:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "main_brush",
-                        "action": {"type": "Disable"},
-                    }
-                )
-            self.control_panel.set_actuator_state("brush", self.main_brush_enabled)
-            self.robot_3d_view.update_actuator("brush", speed)
-            state = "ON" if self.main_brush_enabled else "OFF"
-            self.status_bar.showMessage(f"Main Brush {state}", 2000)
-            logger.info(f"Main brush {state}")
-        elif event.key() == Qt.Key_V:
-            # Toggle vacuum pump
-            self.vacuum_enabled = not self.vacuum_enabled
-            speed = 100 if self.vacuum_enabled else 0
-            if speed > 0:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "vacuum",
-                        "action": {
-                            "type": "Configure",
-                            "config": {"speed": {"U8": speed}},
-                        },
-                    }
-                )
-            else:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "vacuum",
-                        "action": {"type": "Disable"},
-                    }
-                )
-            self.control_panel.set_actuator_state("vacuum", self.vacuum_enabled)
-            self.robot_3d_view.update_actuator("vacuum", speed)
-            state = "ON" if self.vacuum_enabled else "OFF"
-            self.status_bar.showMessage(f"Vacuum {state}", 2000)
-            logger.info(f"Vacuum {state}")
-        elif event.key() == Qt.Key_M:
-            # Toggle wheel motor (drive)
-            self.motor_enabled = not self.motor_enabled
-            self.control_panel.set_motor_enabled(self.motor_enabled)
-            if self.motor_enabled:
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "drive",
-                        "action": {"type": "Enable"},
-                    }
-                )
-                self.status_bar.showMessage("Drive ENABLED", 2000)
-                logger.info("Drive enabled")
-            else:
-                self.pressed_keys.clear()
-                self.linear_velocity = 0.0
-                self.angular_velocity = 0.0
-                self._send_command(
-                    {
-                        "type": "ComponentControl",
-                        "id": "drive",
-                        "action": {"type": "Disable"},
-                    }
-                )
-                self.control_panel.set_velocity(0.0, 0.0)
-                self.status_bar.showMessage("Drive DISABLED", 2000)
-                logger.info("Drive disabled")
-        elif event.key() == Qt.Key_Escape:
-            self.close()
-        # Arrow keys and QSDZ control drive; combinations allow simultaneous turning.
-        elif event.key() in (
-            Qt.Key_Up,
-            Qt.Key_Down,
-            Qt.Key_Left,
-            Qt.Key_Right,
-            Qt.Key_Q,
-            Qt.Key_S,
-            Qt.Key_D,
-            Qt.Key_Z,
-        ):
-            if not event.isAutoRepeat() and self.motor_enabled:
-                self.pressed_keys.add(event.key())
-                self._update_velocity_from_keys()
-        elif event.key() == Qt.Key_Space:
-            # Emergency stop - send Reset command to immediately halt
-            self.pressed_keys.clear()
-            self.linear_velocity = 0.0
-            self.angular_velocity = 0.0
-            self._send_command(
-                {"type": "ComponentControl", "id": "drive", "action": {"type": "Reset"}}
-            )
-            self.control_panel.set_velocity(0.0, 0.0)
-            self.status_bar.showMessage("E-STOP", 2000)
-            logger.info("Emergency stop triggered")
-        else:
-            super().keyPressEvent(event)
-
-    def keyReleaseEvent(self, event: QKeyEvent):
-        """Handle key release events for drive control."""
-        if event.key() in (
-            Qt.Key_Up,
-            Qt.Key_Down,
-            Qt.Key_Left,
-            Qt.Key_Right,
-            Qt.Key_Q,
-            Qt.Key_S,
-            Qt.Key_D,
-            Qt.Key_Z,
-        ):
-            if not event.isAutoRepeat():
-                self.pressed_keys.discard(event.key())
-                self._update_velocity_from_keys()
-        else:
-            super().keyReleaseEvent(event)
-
-    def _update_velocity_from_keys(self):
-        """Update velocity based on currently pressed arrow keys.
-
-        Supports key combinations for diagonal movement:
-        - Up/Down and Z/S control linear velocity (forward/backward)
-        - Left/Right and Q/D control angular velocity (turn left/right)
-        - Combinations like Up+Left move forward while turning left
-
-        Speed is controlled by the DriveControl widget's speed slider.
-        """
-        # Get speed from DriveControl's slider setting
-        linear_speed = self.control_panel.drive_control._get_linear_speed()
-        angular_speed = self.control_panel.drive_control._get_angular_speed()
-
-        # Calculate linear velocity from Up/Down keys
-        linear = 0.0
-        if Qt.Key_Up in self.pressed_keys or Qt.Key_Z in self.pressed_keys:
-            linear += linear_speed
-        if Qt.Key_Down in self.pressed_keys or Qt.Key_S in self.pressed_keys:
-            linear -= linear_speed
-
-        # Calculate angular velocity from Left/Right keys
-        angular = 0.0
-        if Qt.Key_Left in self.pressed_keys or Qt.Key_Q in self.pressed_keys:
-            angular += angular_speed
-        if Qt.Key_Right in self.pressed_keys or Qt.Key_D in self.pressed_keys:
-            angular -= angular_speed
-
-        self.linear_velocity = linear
-        self.angular_velocity = angular
-        self._send_velocity()
-
-    def _send_velocity(self):
-        """Send current velocity to robot using ComponentControl protocol."""
-        command = {
-            "type": "ComponentControl",
-            "id": "drive",
-            "action": {
-                "type": "Configure",
-                "config": {
-                    "linear": {"F32": self.linear_velocity},
-                    "angular": {"F32": self.angular_velocity},
-                },
-            },
-        }
-        self._send_command(command)
-        self.control_panel.set_velocity(self.linear_velocity, self.angular_velocity)
-        logger.debug(
-            f"Velocity: linear={self.linear_velocity:.2f}, angular={self.angular_velocity:.2f}"
+        self.robot_cards.set_items(
+            sorted(robots, key=lambda robot: ipaddress.ip_address(robot.ip)),
+            selected_keys=selected,
         )
+        self.status_label.setText(f"{len(robots)} dispositivo(s)")
+        self._update_selection(self.robot_cards.selected_keys)
 
-    def _send_command(self, command: dict):
-        """Send a command to the robot via existing telemetry connection."""
-        if self.telemetry_thread:
-            if self.telemetry_thread.send_command(command):
-                logger.debug(f"Command sent: {command}")
-            else:
-                self.status_bar.showMessage("Command failed: not connected", 3000)
-        else:
-            self.status_bar.showMessage("Command failed: no connection", 3000)
+    def _update_selection(self, selected_keys=()):
+        if not selected_keys:
+            selected_keys = self.robot_cards.selected_keys
+        self.remove_button.setEnabled(bool(selected_keys))
 
-    def closeEvent(self, event):
-        """Handle window close event."""
-        self.stop_telemetry()
-        event.accept()
+    def _remove_selected(self):
+        selected_keys = self.robot_cards.selected_keys
+        if selected_keys:
+            self.robot_manager.remove(selected_keys[0])

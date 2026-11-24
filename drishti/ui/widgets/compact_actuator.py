@@ -157,7 +157,9 @@ class MiniActuator(QWidget):
         self._enabled = enabled
         self._speed = speed if enabled else 0
         self._toggle_btn.setChecked(enabled)
+        slider_signals_blocked = self._slider.blockSignals(True)
         self._slider.setValue(self._speed // 25)
+        self._slider.blockSignals(slider_signals_blocked)
         self._speed_label.setText(f"{self._speed}%")
         self._update_toggle_style()
 
