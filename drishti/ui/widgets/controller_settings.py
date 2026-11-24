@@ -590,9 +590,7 @@ class ControllerSettingsWidget(QWidget):
             field_label = QLabel(label)
             field_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             label_container = QWidget()
-            label_container.setSizePolicy(
-                QSizePolicy.Preferred, QSizePolicy.Expanding
-            )
+            label_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
             label_layout = QVBoxLayout(label_container)
             label_layout.setContentsMargins(0, 0, 0, 0)
             label_layout.addStretch()
@@ -602,25 +600,25 @@ class ControllerSettingsWidget(QWidget):
         layout.addLayout(form)
 
         preview_group = QGroupBox("Prueba del joystick")
-        preview_layout = QHBoxLayout(preview_group)
+        preview_layout = QVBoxLayout(preview_group)
         self.preview_joystick = VelocityJoystick(size=120, mouse_enabled=False)
-        preview_layout.addWidget(self.preview_joystick)
-        preview_details = QVBoxLayout()
-        self.preview_status_label = QLabel(
-            "Mueve el joystick físico para ver la respuesta. "
-            "Esta prueba no controla el robot."
-        )
-        self.preview_status_label.setWordWrap(True)
-        preview_details.addWidget(self.preview_status_label)
-        self.preview_buttons_label = QLabel("Botones pulsados: ninguno")
-        self.preview_buttons_label.setWordWrap(True)
-        preview_details.addWidget(self.preview_buttons_label)
+        preview_layout.addWidget(self.preview_joystick, 0, Qt.AlignHCenter)
         self.preview_speed_slider = NormalizedValueSlider("Velocidad")
         self.preview_speed_slider.set_read_only()
-        preview_details.addWidget(self.preview_speed_slider)
-        preview_details.addStretch()
-        preview_layout.addLayout(preview_details, 1)
-        layout.addWidget(preview_group)
+        self.preview_speed_slider.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        preview_layout.addWidget(self.preview_speed_slider)
+        self.preview_buttons_input = QLineEdit()
+        self.preview_buttons_input.setReadOnly(True)
+        self.preview_buttons_input.setPlaceholderText("Botones pulsados ...")
+        self.preview_buttons_input.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        preview_layout.addWidget(self.preview_buttons_input)
+        preview_layout.addStretch()
+        preview_group.setMaximumWidth(320)
+        layout.addWidget(preview_group, 0, Qt.AlignHCenter)
         group.hide()
         return group
 
@@ -709,7 +707,7 @@ class ControllerSettingsWidget(QWidget):
         self._preview_controller_id = controller_id or None
         self._preview_axes = {}
         self.preview_joystick.reset()
-        self.preview_buttons_label.setText("Botones pulsados: ninguno")
+        self.preview_buttons_input.clear()
         self.preview_speed_slider.set_input_value(0.0)
         self.preview_controller_changed.emit(controller_id)
 
@@ -782,7 +780,8 @@ class ControllerSettingsWidget(QWidget):
 
     @pyqtSlot(str, object)
     def update_joystick_preview(self, controller_id: str, axes: dict):
-        self._preview_controller_id = controller_id or None
+        if controller_id != self._preview_controller_id:
+            return
         self._preview_axes = {
             axis: float(value)
             for axis, value in axes.items()
@@ -792,43 +791,16 @@ class ControllerSettingsWidget(QWidget):
             self._selected_controller_id
         )
         if not isinstance(controller, JoystickController):
-            return
-        if (
-            self._preview_controller_id is None
-            or controller.id != self._preview_controller_id
-        ):
             self.preview_joystick.reset()
-            if self._preview_controller_id:
-                self.preview_status_label.setText(
-                    f"Entrada activa: {controller.name}. "
-                    "Selecciona ese controlador para probar su asignación."
-                )
             return
         self._apply_joystick_preview(controller)
-
-    @pyqtSlot(str)
-    def set_joystick_preview_status(self, message: str):
-        self.preview_status_label.setText(message)
-        if not message.startswith("Joystick conectado:"):
-            self.preview_joystick.reset()
-            self.preview_buttons_label.setText("Botones pulsados: ninguno")
-            self.preview_speed_slider.set_input_value(0.0)
-
-    @pyqtSlot(str, str, str)
-    def update_joystick_status(self, controller_id: str, message: str, state: str):
-        if controller_id != self._preview_controller_id:
-            return
-        if state == "connected":
-            self.set_joystick_preview_status(f"Joystick conectado: {message}")
-        else:
-            self.set_joystick_preview_status(f"Joystick: {message}")
 
     @pyqtSlot(str, object)
     def update_joystick_buttons(self, controller_id: str, buttons):
         if controller_id != self._preview_controller_id:
             return
         pressed = ", ".join(str(button + 1) for button in buttons)
-        self.preview_buttons_label.setText(f"Botones pulsados: {pressed or 'ninguno'}")
+        self.preview_buttons_input.setText(pressed)
 
     def _apply_joystick_preview(self, controller: JoystickController):
         if not self._preview_axes or controller.id != self._preview_controller_id:

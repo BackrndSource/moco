@@ -57,12 +57,6 @@ class DrishtiWindow(QMainWindow):
         self.controller_manager.joystick_buttons_changed.connect(
             self.controller_settings_tab.update_joystick_buttons
         )
-        self.controller_manager.joystick_status_changed.connect(
-            self.controller_settings_tab.update_joystick_status
-        )
-        self.controller_manager.joystick_input_failed.connect(
-            self._on_joystick_input_failed
-        )
 
         self.tabs.addTab(self.test_tab, "Test")
         self.tabs.addTab(self.discovery_tab, "Descubrir robots")
@@ -86,13 +80,6 @@ class DrishtiWindow(QMainWindow):
             is_controller_tab and controller_id is not None,
             controller_id,
         )
-        if is_controller_tab:
-            message = (
-                "Mueve el joystick físico para ver la respuesta."
-                if controller_id
-                else "Selecciona un controlador para probarlo."
-            )
-            self.controller_settings_tab.set_joystick_preview_status(message)
         if self.tabs.widget(index) is self.discovery_tab:
             self.discovery_tab.resume_automatic_scan()
         else:
@@ -104,20 +91,6 @@ class DrishtiWindow(QMainWindow):
             is_controller_tab and bool(controller_id),
             controller_id if is_controller_tab else None,
         )
-        if is_controller_tab:
-            message = (
-                "Mueve el joystick físico para ver la respuesta."
-                if controller_id
-                else "Selecciona un controlador para probarlo."
-            )
-            self.controller_settings_tab.set_joystick_preview_status(message)
-
-    def _on_joystick_input_failed(self, message: str):
-        if self.tabs.currentWidget() is self.controller_settings_tab:
-            self.controller_settings_tab.set_joystick_preview_status(
-                f"Error de joystick: {message}"
-            )
-
     def closeEvent(self, event):
         self.discovery_tab.stop_discovery()
         self.controller_manager.set_joystick_input_enabled(False)
