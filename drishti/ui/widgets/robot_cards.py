@@ -34,7 +34,7 @@ class DiscoveredRobotCard(QPushButton):
         self._address = item.address
         self.setObjectName("discoveredRobotCard")
         self.setCheckable(True)
-        self.setMinimumHeight(86)
+        self.setMinimumHeight(70)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
         self.setStyleSheet("""
@@ -56,8 +56,8 @@ class DiscoveredRobotCard(QPushButton):
         """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 5, 10, 5)
-        layout.setSpacing(13)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(10)
 
         icon = QLabel("R")
         icon.setFixedSize(54, 54)
@@ -71,7 +71,7 @@ class DiscoveredRobotCard(QPushButton):
 
         heading = QVBoxLayout()
         heading.setContentsMargins(0, 0, 0, 0)
-        heading.setSpacing(4)
+        heading.setSpacing(8)
 
         address = QLabel(item.address)
         address.setStyleSheet("font-size: 14px; font-weight: 700; color: #f0f3f3;")
