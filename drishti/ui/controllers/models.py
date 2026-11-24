@@ -85,11 +85,16 @@ class Controller:
     ):
         self.id = controller_id
         self.name = name
+        self.custom_name: str | None = None
         self.vendor_id = vendor_id
         self.product_id = product_id
         self.input_id = input_id
         self.available_axes: tuple[str, ...] = ()
         self.connected = False
+
+    @property
+    def display_name(self) -> str:
+        return self.custom_name or self.name
 
     def update_device(
         self,

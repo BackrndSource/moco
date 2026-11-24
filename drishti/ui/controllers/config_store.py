@@ -65,6 +65,8 @@ class ControllerConfigStore:
             raise ValueError(f"Invalid controller profiles in {self.path}")
         if not isinstance(data.get("keyboard_bindings", {}), dict):
             raise ValueError(f"Invalid keyboard bindings in {self.path}")
+        if not isinstance(data.get("custom_names", {}), dict):
+            raise ValueError(f"Invalid controller names in {self.path}")
         if not all(
             isinstance(profile, dict)
             for profile in data.get("controllers", {}).values()
@@ -75,6 +77,14 @@ class ControllerConfigStore:
             for action, sequence in data.get("keyboard_bindings", {}).items()
         ):
             raise ValueError(f"Invalid keyboard binding entry in {self.path}")
+        if not all(
+            isinstance(controller_id, str)
+            and controller_id
+            and isinstance(name, str)
+            and name.strip()
+            for controller_id, name in data.get("custom_names", {}).items()
+        ):
+            raise ValueError(f"Invalid custom controller name in {self.path}")
         return data
 
     def save(self, data: dict):
@@ -106,4 +116,5 @@ class ControllerConfigStore:
             "schema_version": cls.SCHEMA_VERSION,
             "controllers": {},
             "keyboard_bindings": {},
+            "custom_names": {},
         }

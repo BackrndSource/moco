@@ -39,6 +39,7 @@ class ControllerManager(QObject):
         super().__init__(parent)
         self._store = ControllerConfigStore(config_path)
         self._controllers: dict[str, Controller] = {}
+        self._custom_names: dict[str, str] = {}
         self._input_controller_id: str | None = None
         self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
         self._configuration_error: str | None = None
@@ -48,12 +49,14 @@ class ControllerManager(QObject):
         except (OSError, ValueError, TypeError) as error:
             logger.exception("Could not load controller configuration")
             self._controllers.clear()
+            self._custom_names.clear()
             self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
             self._configuration_error = str(error)
             self._configuration_load_failed = True
             self.configuration_failed.emit(self._configuration_error)
 
         keyboard = KeyboardController("system:keyboard", "Teclado del sistema")
+        keyboard.custom_name = self._custom_names.get(keyboard.id)
         keyboard.connected = True
         self._controllers[keyboard.id] = keyboard
 
@@ -82,6 +85,24 @@ class ControllerManager(QObject):
 
     def get_controller(self, controller_id: str) -> Controller | None:
         return self._controllers.get(controller_id)
+
+    def set_controller_custom_name(self, controller_id: str, name: str):
+        controller = self._controllers.get(controller_id)
+        if controller is None:
+            raise ValueError(f"Unknown controller: {controller_id}")
+        if not isinstance(name, str):
+            raise ValueError("Controller names must be strings")
+
+        custom_name = name.strip() or None
+        if controller.custom_name == custom_name:
+            return
+        controller.custom_name = custom_name
+        if custom_name is None:
+            self._custom_names.pop(controller_id, None)
+        else:
+            self._custom_names[controller_id] = custom_name
+        self._save_config()
+        self.controllers_changed.emit()
 
     def set_joystick_input_enabled(
         self, enabled: bool, controller_id: str | None = None
@@ -205,7 +226,7 @@ class ControllerManager(QObject):
             self._sdl_input.start()
 
     def _create_controller(self, data: JoystickController) -> JoystickController:
-        return JoystickController(
+        controller = JoystickController(
             data.id,
             data.name,
             data.vendor_id,
@@ -213,6 +234,8 @@ class ControllerManager(QObject):
             available_axes=data.available_axes,
             input_id=data.input_id,
         )
+        controller.custom_name = self._custom_names.get(controller.id)
+        return controller
 
     def _sync_joystick_input(self):
         input_controller = self._controllers.get(self._input_controller_id)
@@ -335,6 +358,10 @@ class ControllerManager(QObject):
         return None
 
     def _load_config(self, config: dict):
+        self._custom_names = {
+            controller_id: name.strip()
+            for controller_id, name in config.get("custom_names", {}).items()
+        }
         bindings = config.get("keyboard_bindings", {})
         for action in ControllerAction:
             value = bindings.get(action.value)
@@ -387,6 +414,7 @@ class ControllerManager(QObject):
                     for action, controls in action_bindings.items()
                 },
             )
+            controller.custom_name = self._custom_names.get(controller_id)
             self._controllers[controller_id] = controller
 
     @staticmethod
@@ -424,6 +452,7 @@ class ControllerManager(QObject):
         config = {
             "schema_version": self._store.SCHEMA_VERSION,
             "controllers": controllers,
+            "custom_names": dict(self._custom_names),
             "keyboard_bindings": {
                 action.value: sequence
                 for action, sequence in self._keyboard_bindings.items()

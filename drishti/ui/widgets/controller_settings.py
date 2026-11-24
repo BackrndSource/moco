@@ -5,10 +5,9 @@ import unicodedata
 from pathlib import Path
 
 from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QKeyEvent, QKeySequence, QPixmap
+from PyQt5.QtGui import QKeyEvent, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication,
-    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -35,6 +34,11 @@ from ui.controllers.models import (
     KeyboardController,
 )
 from ui.widgets.normalized_value_slider import NormalizedValueSlider
+from ui.widgets.abstract_card_list import CardSelectionMode
+from ui.widgets.controller_cards import (
+    ControllerCardItem,
+    ControllerCardList,
+)
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.velocity_joystick import VelocityJoystick
@@ -213,23 +217,15 @@ class ControllerSettingsWidget(QWidget):
         devices_layout = QVBoxLayout(devices_group)
         devices_layout.setContentsMargins(5, 8, 5, 8)
         devices_layout.setSpacing(10)
-        self.device_card_group = QButtonGroup(self)
-        self.device_card_group.setExclusive(True)
-        self.device_card_buttons = {}
-
-        self.devices_scroll = QScrollArea()
-        self.devices_scroll.setWidgetResizable(True)
-        self.devices_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.devices_scroll.setMinimumWidth(300)
-        self.devices_scroll.setStyleSheet("QScrollArea { border: none; }")
-        self.devices_card_container = QWidget()
-        self.devices_cards_layout = QVBoxLayout(self.devices_card_container)
-        self.devices_cards_layout.setContentsMargins(0, 2, 0, 2)
-        self.devices_cards_layout.setSpacing(8)
-        self.devices_empty_label = QLabel("No se detectaron controladores.")
-        self.devices_empty_label.setWordWrap(True)
-        self.devices_scroll.setWidget(self.devices_card_container)
-        devices_layout.addWidget(self.devices_scroll)
+        self.controller_cards = ControllerCardList(
+            "No se detectaron controladores.",
+            selection_mode=CardSelectionMode.SINGLE,
+        )
+        self.controller_cards.setMinimumWidth(300)
+        self.controller_cards.selection_changed.connect(
+            self._on_controller_cards_selection_changed
+        )
+        devices_layout.addWidget(self.controller_cards)
         left_layout.addWidget(devices_group, 1)
         content.addWidget(left_panel, 1)
 
@@ -239,6 +235,20 @@ class ControllerSettingsWidget(QWidget):
         self.empty_detail_label = QLabel("Selecciona un controlador.")
         self.empty_detail_label.setWordWrap(True)
         details_content_layout.addWidget(self.empty_detail_label)
+
+        self.controller_name_group = QGroupBox("General")
+        name_layout = QHBoxLayout(self.controller_name_group)
+        name_layout.setSpacing(12)
+        name_layout.addWidget(QLabel("Nombre"))
+        self.controller_name_edit = QLineEdit()
+        self.controller_name_edit.setToolTip(
+            "Déjalo vacío para usar el nombre original del dispositivo."
+        )
+        self.controller_name_edit.editingFinished.connect(
+            self._save_controller_custom_name
+        )
+        name_layout.addWidget(self.controller_name_edit, 1)
+        details_content_layout.addWidget(self.controller_name_group)
 
         self.joystick_group = self._create_joystick_group()
         details_content_layout.addWidget(self.joystick_group)
@@ -709,143 +719,44 @@ class ControllerSettingsWidget(QWidget):
                 controller.id,
             ),
         )
-        while self.devices_cards_layout.count():
-            item = self.devices_cards_layout.takeAt(0)
-            card = item.widget()
-            if card is not None:
-                if card is self.devices_empty_label:
-                    card.setParent(None)
-                else:
-                    self.device_card_group.removeButton(card)
-                    card.deleteLater()
-
-        self.device_card_buttons = {}
-        for controller in controllers:
-            card = self._create_device_card(controller)
-            self.device_card_buttons[controller.id] = card
-            self.devices_cards_layout.addWidget(card)
-        self.devices_empty_label.setVisible(not controllers)
-        if not controllers:
-            self.devices_cards_layout.addWidget(self.devices_empty_label)
-        self.devices_cards_layout.addStretch(1)
-
         selected_controller = next(
             (controller for controller in controllers if controller.id == selected_id),
             controllers[0] if controllers else None,
         )
+        selected_keys = (
+            (selected_controller.id,) if selected_controller is not None else ()
+        )
+        self.controller_cards.set_items(
+            [self._controller_card_item(controller) for controller in controllers],
+            selected_keys=selected_keys,
+        )
         if selected_controller is not None:
             self._selected_controller_id = selected_controller.id
-            self.device_card_buttons[selected_controller.id].setChecked(True)
             self._show_controller(selected_controller)
         else:
             self._selected_controller_id = None
             self._show_controller(None)
         self._emit_preview_controller_changed()
 
-    def _create_device_card(self, controller):
-        button = QPushButton()
-        button.setObjectName("controllerCard")
-        button.setCheckable(True)
-        button.setMinimumHeight(84)
-        button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        button.setCursor(Qt.PointingHandCursor)
-        button.setStyleSheet("""
-            QPushButton#controllerCard {
-                text-align: left;
-                background-color: #202526;
-                border: 1px solid #3a4042;
-                border-radius: 9px;
-                padding: 6px;
-            }
-            QPushButton#controllerCard:hover {
-                background-color: #272e2f;
-                border-color: #53605f;
-            }
-            QPushButton#controllerCard:checked {
-                background-color: #203a36;
-                border: 1px solid #329586;
-            }
-        """)
-        card_layout = QHBoxLayout(button)
-        card_layout.setContentsMargins(8, 4, 8, 4)
-        card_layout.setSpacing(11)
-
-        image = QLabel()
-        image.setFixedSize(66, 66)
-        image.setAlignment(Qt.AlignCenter)
-        image.setStyleSheet(
-            "background-color: #303738; border-radius: 6px; padding: 2px;"
-        )
-        image_path = self._controller_image_path(controller)
-        pixmap = QPixmap(str(image_path))
-        if not pixmap.isNull():
-            image.setPixmap(
-                pixmap.scaled(
-                    62,
-                    62,
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation,
-                )
-            )
-        card_layout.addWidget(image)
-
-        details = QVBoxLayout()
-        details.setContentsMargins(0, 0, 0, 0)
-        details.setSpacing(5)
-        heading = QHBoxLayout()
-        heading.setSpacing(8)
-        name = QLabel(controller.name)
-        name.setStyleSheet("font-size: 13px; font-weight: 700; color: #f0f3f3;")
-        name.setToolTip(controller.id)
-        name.setMinimumWidth(0)
-        name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        heading.addWidget(name, 1)
-
-        status = QLabel("Conectado" if controller.connected else "Desconectado")
-        status_color = "#71d1a3" if controller.connected else "#a0a7a8"
-        status.setStyleSheet(
-            f"color: {status_color}; font-size: 10px; font-weight: 600;"
-        )
-        heading.addWidget(status, 0, Qt.AlignRight | Qt.AlignVCenter)
-        details.addLayout(heading)
-
-        metadata = QHBoxLayout()
-        metadata.setSpacing(7)
-        type_text = (
-            "Teclado"
-            if controller.controller_type is ControllerType.KEYBOARD
-            else "Joystick"
-        )
-        type_label = QLabel(type_text)
-        type_label.setStyleSheet("color: #8ed0c4; font-size: 11px;")
-        metadata.addWidget(type_label)
-        metadata.addWidget(self._card_separator())
+    def _controller_card_item(self, controller) -> ControllerCardItem:
+        is_keyboard = controller.controller_type is ControllerType.KEYBOARD
+        device_type = "Teclado" if is_keyboard else "Joystick"
         device_id = (
             f"{controller.vendor_id:04X}:{controller.product_id:04X}"
             if controller.vendor_id is not None and controller.product_id is not None
             else "ID no disponible"
         )
-        id_label = QLabel(device_id)
-        id_label.setStyleSheet("color: #a6afaf; font-size: 10px;")
-        id_label.setToolTip("VID:PID" if controller.vendor_id is not None else "")
-        metadata.addWidget(id_label)
-        metadata.addStretch(1)
-        details.addLayout(metadata)
-        card_layout.addLayout(details, 1)
-
-        self.device_card_group.addButton(button)
-        button.clicked.connect(
-            lambda _checked=False, controller_id=controller.id: self._on_device_card_selected(
-                controller_id
-            )
+        return ControllerCardItem(
+            key=controller.id,
+            title=controller.display_name,
+            subtitle=controller.name,
+            image_path=self._controller_image_path(controller),
+            details=(device_type, device_id),
+            status="Conectado" if controller.connected else "Desconectado",
+            status_color="#71d1a3" if controller.connected else "#a0a7a8",
+            tooltip=controller.id,
+            detail_tooltips=("", "VID:PID" if controller.vendor_id is not None else ""),
         )
-        return button
-
-    @staticmethod
-    def _card_separator() -> QLabel:
-        separator = QLabel("·")
-        separator.setStyleSheet("color: #64706f; font-size: 12px;")
-        return separator
 
     @staticmethod
     def _controller_image_path(controller) -> Path:
@@ -864,7 +775,8 @@ class ControllerSettingsWidget(QWidget):
                     return image_path
         return CONTROLLER_IMAGE_DIR / "default_joystick.png"
 
-    def _on_device_card_selected(self, controller_id: str):
+    def _on_controller_cards_selection_changed(self, selected_keys: tuple[str, ...]):
+        controller_id = selected_keys[0] if selected_keys else None
         self._selected_controller_id = controller_id
         controller = self.controller_manager.get_controller(controller_id)
         self._show_controller(controller)
@@ -911,8 +823,13 @@ class ControllerSettingsWidget(QWidget):
         is_keyboard = isinstance(controller, KeyboardController)
         is_joystick = isinstance(controller, JoystickController)
         self.empty_detail_label.setVisible(controller is None)
+        self.controller_name_group.setVisible(controller is not None)
         self.action_group.setVisible(is_keyboard or is_joystick)
         self.joystick_group.setVisible(is_joystick)
+        if controller is not None:
+            self.controller_name_edit.setPlaceholderText(controller.name)
+            if not self.controller_name_edit.hasFocus():
+                self.controller_name_edit.setText(controller.custom_name or "")
         if is_joystick:
             self._load_joystick_settings(controller)
         else:
@@ -925,6 +842,14 @@ class ControllerSettingsWidget(QWidget):
                             self.controller_manager.keyboard_bindings[action]
                         )
                     )
+
+    def _save_controller_custom_name(self):
+        if self._selected_controller_id is None:
+            return
+        self.controller_manager.set_controller_custom_name(
+            self._selected_controller_id,
+            self.controller_name_edit.text(),
+        )
 
     def _load_joystick_settings(self, controller: JoystickController):
         axes_available = bool(controller.available_axes)
