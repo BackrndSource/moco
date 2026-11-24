@@ -6,6 +6,7 @@ from ui.controllers.manager import ControllerManager
 from ui.main_window import MainWindow
 from ui.widgets.controller_settings import ControllerSettingsWidget
 from ui.widgets.robot_discovery import RobotDiscoveryWidget
+from ui.widgets.miio_discovery import MiioDiscoveryWidget
 
 
 class DrishtiWindow(QMainWindow):
@@ -49,10 +50,9 @@ class DrishtiWindow(QMainWindow):
             log_raw_packets=log_raw_packets,
         )
         self.discovery_tab = RobotDiscoveryWidget(port=port)
+        self.miio_discovery_tab = MiioDiscoveryWidget()
         self.discovery_tab.robot_selected.connect(self._connect_to_robot)
-        self.controller_settings_tab = ControllerSettingsWidget(
-            self.controller_manager
-        )
+        self.controller_settings_tab = ControllerSettingsWidget(self.controller_manager)
         self.controller_settings_tab.preview_controller_changed.connect(
             self._on_preview_controller_changed
         )
@@ -68,10 +68,9 @@ class DrishtiWindow(QMainWindow):
 
         self.tabs.addTab(self.test_tab, "Test")
         self.tabs.addTab(self.discovery_tab, "Descubrir robots")
+        self.tabs.addTab(self.miio_discovery_tab, "Descubrir Miio")
         self.tabs.addTab(self.controller_settings_tab, "Controles")
         self.tabs.currentChanged.connect(self._handle_tab_changed)
-        self.tabs.setCurrentWidget(self.discovery_tab)
-        self.discovery_tab.auto_scan_checkbox.setChecked(True)
 
     def _connect_to_robot(self, robot_ip: str, port: int):
         self.test_tab.connect_to_robot(robot_ip, port)
@@ -92,6 +91,10 @@ class DrishtiWindow(QMainWindow):
             self.discovery_tab.resume_automatic_scan()
         else:
             self.discovery_tab.pause_automatic_scan()
+        if self.tabs.widget(index) is self.miio_discovery_tab:
+            self.miio_discovery_tab.resume_automatic_scan()
+        else:
+            self.miio_discovery_tab.pause_automatic_scan()
 
     def _on_preview_controller_changed(self, controller_id: str):
         is_controller_tab = self.tabs.currentWidget() is self.controller_settings_tab
@@ -102,6 +105,7 @@ class DrishtiWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.discovery_tab.stop_discovery()
+        self.miio_discovery_tab.stop_discovery()
         self.controller_manager.set_joystick_input_enabled(False)
         self.controller_manager.stop()
         self.test_tab.stop_telemetry()

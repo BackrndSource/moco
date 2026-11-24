@@ -1,0 +1,211 @@
+"""User interface for discovering Miio devices via UDP broadcast."""
+
+import math
+import time
+from typing import List, Tuple
+
+from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QDoubleSpinBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ui.threads.miio_discovery_thread import MIIO_PORT, MiioDiscoveryThread
+from ui.widgets.miio_robot_cards import MiioRobotCardList, MiioRobotItem
+from ui.widgets.status_bar import StatusBar
+from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+
+
+class MiioDiscoveryWidget(QWidget):
+    """Discover devices that respond to the Miio hello broadcast."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.broadcast_address = "255.255.255.255"
+        self._devices: dict[str, MiioRobotItem] = {}
+        self.discovery_thread = None
+        self.scan_in_progress = False
+        self.next_scan_at = None
+
+        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(22, 18, 22, 10)
+        content_layout.setSpacing(10)
+
+        settings_group = QGroupBox("Descubrimiento Miio")
+        settings_layout = QVBoxLayout(settings_group)
+        settings_layout.setSpacing(10)
+        controls_layout = QHBoxLayout()
+        controls_layout.addWidget(QLabel("Broadcast:"))
+        self.broadcast_input = QLineEdit(self.broadcast_address)
+        self.broadcast_input.setReadOnly(True)
+        controls_layout.addWidget(self.broadcast_input, 1)
+
+        self.scan_button = QPushButton("Enviar broadcast")
+        self.scan_button.clicked.connect(self._start_scan)
+        controls_layout.addWidget(self.scan_button)
+
+        self.auto_scan_checkbox = QCheckBox("Auto:")
+        self.auto_scan_checkbox.toggled.connect(self._set_automatic_scan)
+        controls_layout.addWidget(self.auto_scan_checkbox)
+        self.interval_spinbox = QSpinBox()
+        self.interval_spinbox.setRange(1, 3600)
+        self.interval_spinbox.setValue(5)
+        self.interval_spinbox.setSuffix(" s")
+        self.interval_spinbox.setToolTip("Intervalo entre 1 y 3600 segundos")
+        self.interval_spinbox.valueChanged.connect(self._update_scan_interval)
+        controls_layout.addWidget(self.interval_spinbox)
+
+        controls_layout.addWidget(QLabel("Timeout:"))
+        self.timeout_spinbox = QDoubleSpinBox()
+        self.timeout_spinbox.setRange(0.1, 30.0)
+        self.timeout_spinbox.setSingleStep(0.1)
+        self.timeout_spinbox.setDecimals(1)
+        self.timeout_spinbox.setValue(0.6)
+        self.timeout_spinbox.setSuffix(" s")
+        self.timeout_spinbox.setToolTip("Tiempo de escucha entre 0.1 y 30 segundos")
+        controls_layout.addWidget(self.timeout_spinbox)
+        settings_layout.addLayout(controls_layout)
+        content_layout.addWidget(settings_group)
+
+        results_group = QGroupBox("Dispositivos encontrados")
+        results_layout = QVBoxLayout(results_group)
+        results_layout.setSpacing(10)
+        self.status_label = QLabel("Preparado para enviar el broadcast Miio.")
+        self.results_cards = MiioRobotCardList()
+        results_layout.addWidget(self.results_cards, 1)
+
+        footer = QHBoxLayout()
+        self.clear_button = QPushButton("Limpiar lista")
+        self.clear_button.clicked.connect(self._clear_results)
+        footer.addWidget(self.clear_button)
+        footer.addStretch()
+        results_layout.addLayout(footer)
+        content_layout.addWidget(results_group, 1)
+        layout.addWidget(content, 1)
+
+        status_bar = StatusBar()
+        self.scan_countdown_label = QLabel("Detección automática: desactivada")
+        status_bar.content_layout.addWidget(QLabel(f"UDP {MIIO_PORT}"))
+        status_bar.content_layout.addWidget(self.scan_countdown_label)
+        status_bar.content_layout.addWidget(self.status_label, 1)
+        layout.addWidget(status_bar)
+
+        self.auto_scan_timer = QTimer(self)
+        self.auto_scan_timer.timeout.connect(self._start_automatic_scan)
+        self.countdown_timer = QTimer(self)
+        self.countdown_timer.timeout.connect(self._update_scan_countdown)
+
+    def _set_automatic_scan(self, enabled: bool):
+        if enabled:
+            self.resume_automatic_scan()
+        else:
+            self.pause_automatic_scan()
+
+    def pause_automatic_scan(self):
+        self.auto_scan_timer.stop()
+        self.countdown_timer.stop()
+        self.next_scan_at = None
+        if self.discovery_thread is not None and self.scan_in_progress:
+            self.discovery_thread.requestInterruption()
+        self._update_scan_countdown()
+
+    def resume_automatic_scan(self):
+        if not self.auto_scan_checkbox.isChecked():
+            return
+        self._schedule_next_automatic_scan()
+        self._start_scan()
+
+    def _start_automatic_scan(self):
+        if not self.auto_scan_checkbox.isChecked():
+            return
+        self._schedule_next_automatic_scan()
+        self._start_scan()
+
+    def _update_scan_interval(self, _value: int):
+        if self.auto_scan_checkbox.isChecked():
+            self._schedule_next_automatic_scan()
+
+    def _schedule_next_automatic_scan(self):
+        interval = self.interval_spinbox.value()
+        self.auto_scan_timer.start(interval * 1000)
+        self.next_scan_at = time.monotonic() + interval
+        if not self.countdown_timer.isActive():
+            self.countdown_timer.start(1000)
+        self._update_scan_countdown()
+
+    def _update_scan_countdown(self):
+        if self.next_scan_at is None:
+            self.scan_countdown_label.setText("Detección automática: desactivada")
+            return
+        remaining = max(0, math.ceil(self.next_scan_at - time.monotonic()))
+        self.scan_countdown_label.setText(f"Próximo broadcast Miio: {remaining} s")
+
+    def _start_scan(self, *_args):
+        if self.scan_in_progress:
+            return
+        self.scan_in_progress = True
+        self.scan_button.setEnabled(False)
+        timeout = self.timeout_spinbox.value()
+        self.status_label.setText(
+            f"Escuchando respuestas Miio durante {timeout:g} s..."
+        )
+        self.discovery_thread = MiioDiscoveryThread(
+            self.broadcast_address, timeout=timeout, parent=self
+        )
+        self.discovery_thread.scan_finished.connect(self._show_results)
+        self.discovery_thread.scan_failed.connect(self._show_error)
+        self.discovery_thread.finished.connect(self._scan_finished)
+        self.discovery_thread.start()
+
+    def _scan_finished(self):
+        self.scan_in_progress = False
+        self.scan_button.setEnabled(True)
+        finished_thread = self.discovery_thread
+        self.discovery_thread = None
+        if finished_thread is not None:
+            finished_thread.deleteLater()
+
+    def _show_results(self, results: List[Tuple[str, int, int]]):
+        for address, device_id, timestamp in results:
+            self._devices[address] = MiioRobotItem(address, device_id, timestamp)
+        if results:
+            self.status_label.setText(f"Actualizados {len(results)} dispositivo(s)")
+        else:
+            self.status_label.setText("No se encontraron dispositivos Miio.")
+        self._refresh_robot_cards()
+
+    def _refresh_robot_cards(self):
+        devices = sorted(
+            self._devices.values(),
+            key=lambda item: tuple(int(part) for part in item.address.split(".")),
+        )
+        self.results_cards.set_items(devices)
+
+    def _clear_results(self):
+        self._devices.clear()
+        self.results_cards.set_items([])
+        self.status_label.setText("Lista de dispositivos limpiada.")
+
+    def _show_error(self, message: str):
+        self.status_label.setText(f"Error durante el broadcast Miio: {message}")
+
+    def stop_discovery(self):
+        self.auto_scan_timer.stop()
+        self.countdown_timer.stop()
+        if self.discovery_thread is not None and self.scan_in_progress:
+            self.discovery_thread.requestInterruption()
+            self.discovery_thread.wait()

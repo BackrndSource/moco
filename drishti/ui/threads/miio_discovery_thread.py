@@ -1,0 +1,57 @@
+"""Background UDP broadcast discovery for Miio-compatible devices."""
+
+import logging
+import socket
+import struct
+import time
+
+from PyQt5.QtCore import QThread, pyqtSignal
+
+logger = logging.getLogger(__name__)
+
+MIIO_HELLO = bytes.fromhex("21310020") + b"\xff" * 28
+MIIO_PORT = 54321
+
+
+class MiioDiscoveryThread(QThread):
+    """Send a Miio hello broadcast and collect valid device replies."""
+
+    scan_finished = pyqtSignal(list)
+    scan_failed = pyqtSignal(str)
+
+    def __init__(self, broadcast: str, timeout: float = 0.6, parent=None):
+        super().__init__(parent)
+        self.broadcast = broadcast
+        self.timeout = timeout
+
+    def run(self):
+        deadline = time.monotonic() + self.timeout
+        found = {}
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                sock.bind(("", 0))
+                sock.sendto(MIIO_HELLO, (self.broadcast, MIIO_PORT))
+
+                while not self.isInterruptionRequested():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    sock.settimeout(min(0.1, remaining))
+                    try:
+                        data, address = sock.recvfrom(1024)
+                    except socket.timeout:
+                        continue
+
+                    if len(data) < 16 or data[:2] != b"\x21\x31":
+                        continue
+                    device_id = int.from_bytes(data[8:12], "big")
+                    device_timestamp = struct.unpack(">I", data[12:16])[0]
+                    found[address[0]] = (address[0], device_id, device_timestamp)
+        except OSError as error:
+            logger.exception("Miio broadcast discovery failed")
+            self.scan_failed.emit(str(error))
+            return
+
+        if not self.isInterruptionRequested():
+            self.scan_finished.emit(sorted(found.values()))

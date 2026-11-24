@@ -12,7 +12,7 @@ DARK_WIDGET_STYLESHEET = """
         border: none;
     }
     QLabel, QGroupBox, QCheckBox, QComboBox,
-    QPushButton, QLineEdit, QSpinBox, QTableWidget, QHeaderView::section {
+    QPushButton, QLineEdit, QSpinBox, QDoubleSpinBox, QTableWidget, QHeaderView::section {
         color: #e6e8e8;
     }
     QGroupBox {
@@ -27,7 +27,7 @@ DARK_WIDGET_STYLESHEET = """
         left: 12px;
         padding: 0 6px;
     }
-    QLineEdit, QSpinBox, QComboBox {
+    QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
         background-color: #141617;
         border: 1px solid #41494b;
         border-radius: 5px;
