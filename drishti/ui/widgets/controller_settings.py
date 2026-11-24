@@ -73,26 +73,31 @@ class ActionBindingCaptureEdit(QLineEdit):
     key_captured = pyqtSignal(object, str)
     capture_cancelled = pyqtSignal(object)
     capture_confirmed = pyqtSignal(object)
-    focus_left = pyqtSignal(object)
     capture_message = pyqtSignal(object, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
         self.joystick_capture = False
+        self.capturing = False
         self.setPlaceholderText("Haz clic para asignar una tecla")
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
         self.capture_started.emit(self)
 
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        QTimer.singleShot(0, lambda: self.focus_left.emit(self))
+    def mousePressEvent(self, event):
+        was_focused = self.hasFocus()
+        super().mousePressEvent(event)
+        if was_focused and not self.capturing:
+            self.capture_started.emit(self)
 
     def keyPressEvent(self, event: QKeyEvent):
         if event.isAutoRepeat():
             event.accept()
+            return
+        if self.capturing and event.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+            super().keyPressEvent(event)
             return
         if self.joystick_capture:
             if event.key() == Qt.Key_Escape:
@@ -263,8 +268,11 @@ class ControllerSettingsWidget(QWidget):
             editor.capture_started.connect(self._start_action_capture)
             editor.key_captured.connect(self._on_key_captured)
             editor.capture_cancelled.connect(self._cancel_action_capture)
-            editor.capture_confirmed.connect(self._confirm_action_capture)
-            editor.focus_left.connect(self._on_action_capture_focus_left)
+            editor.capture_confirmed.connect(
+                lambda selected_editor: self._confirm_action_capture(
+                    selected_editor, advance=True
+                )
+            )
             editor.capture_message.connect(self._show_key_capture_message)
             self._action_editors[action] = editor
 
@@ -290,7 +298,7 @@ class ControllerSettingsWidget(QWidget):
                     self._cancel_action_capture(selected_editor)
                 )
             )
-            clear_button = QPushButton("⌫")
+            clear_button = QPushButton("🗑")
             clear_button.setToolTip("Borrar asignación")
             clear_button.setFocusPolicy(Qt.NoFocus)
             clear_button.clicked.connect(
@@ -313,9 +321,10 @@ class ControllerSettingsWidget(QWidget):
                 "background-color: #a83232; border-color: #c34848;"
                 "color: #ffffff;"
             )
-            for button in (confirm_button, cancel_button):
-                button.hide()
-                row_layout.addWidget(button, 0, Qt.AlignVCenter)
+            confirm_button.hide()
+            cancel_button.hide()
+            row_layout.addWidget(confirm_button, 0, Qt.AlignVCenter)
+            row_layout.addWidget(cancel_button, 0, Qt.AlignVCenter)
             row_layout.addWidget(clear_button, 0, Qt.AlignVCenter)
             self._action_capture_buttons[action] = (
                 confirm_button,
@@ -402,19 +411,12 @@ class ControllerSettingsWidget(QWidget):
         self._active_capture_type = controller.controller_type
         self._capture_original = editor.text()
         self._keyboard_capture_candidate = []
-        self._joystick_capture_candidate = list(
-            controller.action_bindings.get(action, ())
-            if isinstance(controller, JoystickController)
-            else ()
-        )
+        self._joystick_capture_candidate = []
 
         joystick_capture = controller.controller_type is ControllerType.JOYSTICK
         editor.joystick_capture = joystick_capture
-        editor.setText(
-            format_joystick_binding(tuple(self._joystick_capture_candidate))
-            if joystick_capture
-            else ""
-        )
+        editor.capturing = True
+        editor.clear()
         editor.setPlaceholderText(
             "Pulsa controles de cruceta o botones; puedes a\u00f1adir varios..."
             if joystick_capture
@@ -472,7 +474,7 @@ class ControllerSettingsWidget(QWidget):
             return
         self._keyboard_capture_candidate.append(key)
         editor.setText(", ".join(self._keyboard_capture_candidate))
-        editor.setToolTip("Capturando teclas sucesivas; ✓ guarda, × cancela.")
+        editor.setToolTip("Capturando teclas sucesivas; Esc cancela.")
         self._set_capture_status(
             f"Tecla {key} registrada. Puedes pulsar otra o confirmar."
         )
@@ -483,21 +485,20 @@ class ControllerSettingsWidget(QWidget):
         editor.setToolTip(message)
         self._set_capture_status(message, error=True)
 
-    def _confirm_action_capture(self, editor: ActionBindingCaptureEdit):
+    def _confirm_action_capture(
+        self, editor: ActionBindingCaptureEdit, advance: bool = False
+    ):
         if editor is self._active_action_editor:
             self._finish_action_capture(commit=True)
+            if advance:
+                actions = list(self._action_editors.values())
+                current_index = actions.index(editor)
+                if current_index + 1 < len(actions):
+                    QTimer.singleShot(0, actions[current_index + 1].setFocus)
 
     def _cancel_action_capture(self, editor: ActionBindingCaptureEdit):
         if editor is self._active_action_editor:
             self._finish_action_capture(commit=False)
-
-    def _on_action_capture_focus_left(self, editor: ActionBindingCaptureEdit):
-        if editor is not self._active_action_editor:
-            return
-        buttons = self._action_capture_buttons[self._active_action]
-        if QApplication.focusWidget() in buttons:
-            return
-        self._finish_action_capture(commit=True)
 
     def _finish_action_capture(self, commit: bool):
         editor = self._active_action_editor
@@ -540,6 +541,7 @@ class ControllerSettingsWidget(QWidget):
             else "Haz clic para asignar una tecla"
         )
         editor.joystick_capture = False
+        editor.capturing = False
         self._active_action_editor = None
         self._active_action = None
         self._active_capture_controller_id = None
