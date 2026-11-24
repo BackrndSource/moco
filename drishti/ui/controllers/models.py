@@ -55,13 +55,13 @@ class Controller:
 
 
 class KeyboardController(Controller):
-    """Physical keyboard; key mappings are shared while the app is focused."""
+    """Shared Qt keyboard input while Drishti is focused."""
 
     controller_type = ControllerType.KEYBOARD
 
 
 class JoystickController(Controller):
-    """Joystick/HID game controller with per-device axis configuration."""
+    """SDL joystick with per-device axis configuration."""
 
     controller_type = ControllerType.JOYSTICK
     LEGACY_AXIS_INDEXES = {

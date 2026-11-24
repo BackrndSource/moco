@@ -1,8 +1,5 @@
 """User interface for discovering and configuring input controllers."""
 
-import math
-import time
-
 from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QKeyEvent, QKeySequence
 from PyQt5.QtWidgets import (
@@ -18,7 +15,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -129,38 +125,14 @@ class ControllerSettingsWidget(QWidget):
         self._key_capture_buttons: dict[
             ControllerAction, tuple[QPushButton, QPushButton, QPushButton]
         ] = {}
-        self._next_scan_at = controller_manager.next_scan_at
-        self._countdown_timer = QTimer(self)
-        self._countdown_timer.setInterval(1000)
-        self._countdown_timer.timeout.connect(self._update_scan_countdown)
         self._setup_ui()
         self.controller_manager.controllers_changed.connect(self._refresh_devices)
-        self.controller_manager.scan_started.connect(self._on_scan_started)
-        self.controller_manager.scan_interval_changed.connect(
-            self._on_scan_interval_changed
-        )
-        self.controller_manager.automatic_scan_changed.connect(
-            self._on_automatic_scan_changed
-        )
-        self.controller_manager.scan_failed.connect(self._show_scan_error)
-        self.controller_manager.scan_completed.connect(self._show_scan_result)
         self.controller_manager.configuration_failed.connect(
             self._show_configuration_error
         )
         self._refresh_devices()
-        if self.controller_manager.scan_error:
-            self._show_scan_error(self.controller_manager.scan_error)
-        else:
-            self._show_scan_result(
-                sum(
-                    controller.connected
-                    for controller in self.controller_manager.controllers
-                )
-            )
         if self.controller_manager.configuration_error:
             self._show_configuration_error(self.controller_manager.configuration_error)
-        self._countdown_timer.start()
-        self._update_scan_countdown()
 
     def _setup_ui(self):
         self.setStyleSheet(DARK_WIDGET_STYLESHEET)
@@ -180,36 +152,6 @@ class ControllerSettingsWidget(QWidget):
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(10)
-        scan_group = QGroupBox("Escaneo de controladores")
-        scan_layout = QHBoxLayout(scan_group)
-        self.refresh_button = QPushButton("Escanear")
-        self.refresh_button.setFixedWidth(120)
-        self.refresh_button.clicked.connect(self._start_scan)
-        scan_layout.addWidget(self.refresh_button)
-        self.auto_scan_checkbox = QCheckBox("Auto")
-        self.auto_scan_checkbox.setToolTip(
-            "Activar el escaneo periódico de controladores"
-        )
-        self.auto_scan_checkbox.setChecked(
-            self.controller_manager.automatic_scan_enabled
-        )
-        self.auto_scan_checkbox.toggled.connect(
-            self.controller_manager.set_automatic_scan_enabled
-        )
-        scan_layout.addWidget(self.auto_scan_checkbox)
-        self.interval_spinbox = QSpinBox()
-        self.interval_spinbox.setRange(1, 3600)
-        self.interval_spinbox.setValue(
-            max(1, self.controller_manager.scan_interval_ms // 1000)
-        )
-        self.interval_spinbox.setPrefix("cada ")
-        self.interval_spinbox.setSuffix(" s")
-        self.interval_spinbox.setToolTip("Intervalo entre 1 y 3600 segundos")
-        self.interval_spinbox.valueChanged.connect(self._update_scan_interval)
-        scan_layout.addWidget(self.interval_spinbox)
-        scan_layout.addStretch()
-        left_layout.addWidget(scan_group)
-
         devices_group = QGroupBox("Controladores detectados")
         devices_layout = QVBoxLayout(devices_group)
         devices_layout.setSpacing(10)
@@ -258,9 +200,7 @@ class ControllerSettingsWidget(QWidget):
         root.addWidget(content_widget, 1)
 
         self.status_bar = StatusBar()
-        self.scan_countdown_label = QLabel()
-        self.status_bar.content_layout.addWidget(self.scan_countdown_label)
-        self.status_label = QLabel("La detección automática se actualiza cada segundo.")
+        self.status_label = QLabel("Los joysticks se detectan mediante SDL2.")
         self.status_label.setWordWrap(True)
         self.status_bar.content_layout.addWidget(self.status_label, 1)
         root.addWidget(self.status_bar)
@@ -506,15 +446,9 @@ class ControllerSettingsWidget(QWidget):
     def _restore_status_bar_after_key_capture(self):
         if self.controller_manager.configuration_error:
             self._show_configuration_error(self.controller_manager.configuration_error)
-        elif self.controller_manager.scan_error:
-            self._show_scan_error(self.controller_manager.scan_error)
         else:
-            self._show_scan_result(
-                sum(
-                    controller.connected
-                    for controller in self.controller_manager.controllers
-                )
-            )
+            self.status_label.setStyleSheet("")
+            self.status_label.setText("Los joysticks se detectan mediante SDL2.")
 
     def eventFilter(self, watched, event):
         editor = self._active_key_editor
@@ -867,78 +801,13 @@ class ControllerSettingsWidget(QWidget):
         )
         self._apply_joystick_preview(controller)
 
-    def _start_scan(self):
-        self.refresh_button.setEnabled(False)
-        QTimer.singleShot(0, self.controller_manager.scan)
-
-    def _on_scan_started(self):
-        self.refresh_button.setEnabled(False)
-        self.status_label.setStyleSheet("")
-        self.status_label.setText("Buscando controladores...")
-
-    def _show_scan_error(self, message: str):
-        self.refresh_button.setEnabled(True)
-        self._next_scan_at = self.controller_manager.next_scan_at
-        self.status_label.setStyleSheet("color: #f44336;")
-        self.status_label.setText(f"Error al detectar controladores: {message}")
-        self._update_scan_countdown()
-
-    def _show_scan_result(self, count: int):
-        self.refresh_button.setEnabled(True)
-        self._next_scan_at = self.controller_manager.next_scan_at
-        if self.controller_manager.configuration_error:
-            self._show_configuration_error(self.controller_manager.configuration_error)
-            self._update_scan_countdown()
-            return
-        self.status_label.setStyleSheet("")
-        status = f"{count} controlador(es) conectado(s)."
-        if self.controller_manager.automatic_scan_enabled:
-            status += (
-                f" Detección automática cada " f"{self.interval_spinbox.value()} s."
-            )
-        else:
-            status += " Escaneo periódico desactivado."
-        self.status_label.setText(status)
-        self._update_scan_countdown()
-
     def _show_configuration_error(self, message: str):
         self.status_label.setStyleSheet("color: #f44336;")
         self.status_label.setText(
             f"No se pudo cargar o guardar la configuración: {message}"
         )
 
-    def _update_scan_interval(self, seconds: int):
-        self.controller_manager.set_scan_interval(seconds * 1000)
-        self._next_scan_at = self.controller_manager.next_scan_at
-        self.status_label.setStyleSheet("")
-        if self.controller_manager.automatic_scan_enabled:
-            self.status_label.setText(f"Detección automática cada {seconds} s.")
-        else:
-            self.status_label.setText("Escaneo periódico desactivado.")
-        self._update_scan_countdown()
-
-    def _on_scan_interval_changed(self, interval_ms: int):
-        seconds = max(1, interval_ms // 1000)
-        self.interval_spinbox.blockSignals(True)
-        self.interval_spinbox.setValue(seconds)
-        self.interval_spinbox.blockSignals(False)
-        self._next_scan_at = self.controller_manager.next_scan_at
-        self._update_scan_countdown()
-
-    def _on_automatic_scan_changed(self, enabled: bool):
-        self.auto_scan_checkbox.blockSignals(True)
-        self.auto_scan_checkbox.setChecked(enabled)
-        self.auto_scan_checkbox.blockSignals(False)
-        self._next_scan_at = self.controller_manager.next_scan_at
-        if not enabled:
-            self.status_label.setStyleSheet("")
-            self.status_label.setText("Escaneo periódico desactivado.")
-        self._update_scan_countdown()
-
-    def _update_scan_countdown(self):
-        self._next_scan_at = self.controller_manager.next_scan_at
-        if self._next_scan_at is None:
-            self.scan_countdown_label.setText("Escaneo automático: desactivado")
-            return
-        remaining = max(0, math.ceil(self._next_scan_at - time.monotonic()))
-        self.scan_countdown_label.setText(f"Próximo escaneo: {remaining} s")
+    @pyqtSlot(str)
+    def show_input_error(self, message: str):
+        self.status_label.setStyleSheet("color: #f44336;")
+        self.status_label.setText(f"No se pudo iniciar SDL2: {message}")

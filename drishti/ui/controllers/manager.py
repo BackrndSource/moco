@@ -1,20 +1,13 @@
 """Hot-plug controller discovery and shared controller registry."""
 
 import logging
-import time
 from pathlib import Path
-from typing import Sequence
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from .config_store import ControllerConfigStore
-from .discovery import (
-    ControllerScanner,
-    DiscoveredController,
-    HIDControllerScanner,
-    SystemKeyboardScanner,
-)
-from .sdl_joystick_input import SDLJoystickInput
+from .discovery import DiscoveredController
+from .sdl_input import SDLInput
 from .models import (
     DEFAULT_KEY_BINDINGS,
     Controller,
@@ -28,52 +21,30 @@ logger = logging.getLogger(__name__)
 
 
 class ControllerManager(QObject):
-    """Own typed controller objects and detect device changes periodically."""
+    """Own the SDL2 device registry and shared controller configuration."""
 
     controllers_changed = pyqtSignal()
     controller_connected = pyqtSignal(object)
     controller_disconnected = pyqtSignal(object)
-    scan_started = pyqtSignal()
-    scan_interval_changed = pyqtSignal(int)
-    automatic_scan_changed = pyqtSignal(bool)
-    scan_completed = pyqtSignal(int)
-    scan_failed = pyqtSignal(str)
     configuration_failed = pyqtSignal(str)
     joystick_axes_changed = pyqtSignal(str, object)
     joystick_buttons_changed = pyqtSignal(str, object)
-    joystick_status_changed = pyqtSignal(str, str, str)
     joystick_input_failed = pyqtSignal(str)
-
-    POLL_INTERVAL_MS = 1000
 
     def __init__(
         self,
         parent=None,
         config_path: str | Path | None = None,
-        scan_interval_ms: int = POLL_INTERVAL_MS,
-        scanners: Sequence[ControllerScanner] | None = None,
     ):
-        if scan_interval_ms <= 0:
-            raise ValueError("scan_interval_ms must be greater than zero")
         super().__init__(parent)
         self._store = ControllerConfigStore(config_path)
-        self._scanners = tuple(
-            scanners
-            if scanners is not None
-            else (
-                SystemKeyboardScanner(),
-                HIDControllerScanner(),
-            )
-        )
         self._controllers: dict[str, Controller] = {}
-        self._sdl_devices: dict[str, DiscoveredController] = {}
         self._input_controller_id: str | None = None
         self._keyboard_bindings = {
             action: sequence for action, sequence in DEFAULT_KEY_BINDINGS.items()
         }
         self._configuration_error = None
         self._configuration_load_failed = False
-        self._scan_error = None
         self._loaded_config = ControllerConfigStore._empty_config()
         try:
             self._load_config(self._store.load())
@@ -86,31 +57,15 @@ class ControllerManager(QObject):
             self._configuration_load_failed = True
             self.configuration_failed.emit(self._configuration_error)
 
-        self._timer = QTimer(self)
-        self._timer.setInterval(scan_interval_ms)
-        self._timer.timeout.connect(self.scan)
-        self._scan_interval_ms = scan_interval_ms
-        self._automatic_scan_enabled = True
-        self._next_scan_at = None
-        self._joystick_input = SDLJoystickInput(self)
-        self._joystick_input.devices_changed.connect(
-            self._on_sdl_devices_changed
-        )
-        self._joystick_input.axes_changed.connect(self._on_joystick_axes_changed)
-        self._joystick_input.buttons_changed.connect(
+        self._sdl_input = SDLInput(self)
+        self._sdl_input.devices_changed.connect(self._on_sdl_devices_changed)
+        self._sdl_input.axes_changed.connect(self._on_joystick_axes_changed)
+        self._sdl_input.buttons_changed.connect(
             self._on_joystick_buttons_changed
         )
-        self._joystick_input.status_changed.connect(
-            self._on_joystick_input_status_changed
-        )
-        self._joystick_input.error_occurred.connect(
-            self._on_joystick_input_error
-        )
-        self.scan()
-        self._timer.start()
-        self._next_scan_at = time.monotonic() + scan_interval_ms / 1000
+        self._sdl_input.error_occurred.connect(self.joystick_input_failed)
         self._input_stopped = False
-        QTimer.singleShot(0, self._start_joystick_input)
+        QTimer.singleShot(0, self._start_sdl_input)
 
     @property
     def controllers(self) -> tuple[Controller, ...]:
@@ -125,26 +80,6 @@ class ControllerManager(QObject):
     def configuration_error(self) -> str | None:
         return self._configuration_error
 
-    @property
-    def scan_error(self) -> str | None:
-        return self._scan_error
-
-    @property
-    def scan_interval_ms(self) -> int:
-        return self._scan_interval_ms
-
-    @property
-    def next_scan_at(self) -> float | None:
-        return self._next_scan_at
-
-    @property
-    def automatic_scan_enabled(self) -> bool:
-        return self._automatic_scan_enabled
-
-    @property
-    def input_joystick_id(self) -> str | None:
-        return self._input_controller_id
-
     def get_controller(self, controller_id: str) -> Controller | None:
         return self._controllers.get(controller_id)
 
@@ -158,54 +93,7 @@ class ControllerManager(QObject):
             if isinstance(controller, JoystickController) and controller.connected
             else None
         )
-        self._joystick_input.select_device(input_id)
-        self._joystick_input.set_enabled(enabled)
-
-    def set_automatic_scan_enabled(self, enabled: bool):
-        if enabled == self._automatic_scan_enabled:
-            return
-        self._automatic_scan_enabled = enabled
-        if enabled:
-            self._timer.start(self._scan_interval_ms)
-            self._next_scan_at = time.monotonic() + self._scan_interval_ms / 1000
-        else:
-            self._timer.stop()
-            self._next_scan_at = None
-        self.automatic_scan_changed.emit(enabled)
-        if enabled:
-            self.scan()
-
-    def set_scan_interval(self, interval_ms: int):
-        if interval_ms <= 0:
-            raise ValueError("scan interval must be greater than zero")
-        if interval_ms == self._scan_interval_ms:
-            return
-        self._scan_interval_ms = interval_ms
-        self._timer.setInterval(interval_ms)
-        if self._automatic_scan_enabled:
-            self._timer.start()
-            self._next_scan_at = time.monotonic() + interval_ms / 1000
-        else:
-            self._next_scan_at = None
-        self.scan_interval_changed.emit(interval_ms)
-
-    def scan(self):
-        """Discover controllers and request an SDL2 joystick refresh."""
-        self.scan_started.emit()
-        self._joystick_input.request_scan()
-        try:
-            devices = self._discover_devices()
-        except Exception as error:
-            logger.exception("Controller discovery failed")
-            self._scan_error = str(error)
-            self._schedule_next_scan()
-            self.scan_failed.emit(str(error))
-            return
-
-        self._scan_error = None
-        self._apply_discovered_devices(devices)
-        self._schedule_next_scan()
-        self.scan_completed.emit(len(devices))
+        self._sdl_input.select_device(input_id if enabled else None)
 
     def _apply_discovered_devices(self, devices: dict[str, DiscoveredController]):
         devices = self._reuse_disconnected_ids(devices)
@@ -280,79 +168,12 @@ class ControllerManager(QObject):
         self.controllers_changed.emit()
 
     def stop(self):
-        self._timer.stop()
-        self._next_scan_at = None
         self._input_stopped = True
-        self._joystick_input.stop()
+        self._sdl_input.stop()
 
-    def _start_joystick_input(self):
+    def _start_sdl_input(self):
         if not self._input_stopped:
-            self._joystick_input.start()
-
-    def _schedule_next_scan(self):
-        if self._automatic_scan_enabled and self._timer.isActive():
-            self._timer.start(self._scan_interval_ms)
-            self._next_scan_at = time.monotonic() + self._scan_interval_ms / 1000
-        else:
-            self._next_scan_at = None
-
-    def _discover_devices(self) -> dict[str, DiscoveredController]:
-        discovered = {}
-        for scanner in self._scanners:
-            for device in scanner.scan():
-                self._merge_discovered_device(device, discovered)
-        for device in self._sdl_devices.values():
-            self._merge_discovered_device(device, discovered)
-        return discovered
-
-    def _merge_discovered_device(
-        self,
-        device: DiscoveredController,
-        discovered: dict[str, DiscoveredController],
-    ):
-        existing_id = self._matching_joystick_id(device, discovered)
-        if existing_id is None:
-            discovered[device.controller_id] = device
-            return
-
-        existing = discovered[existing_id]
-        discovered[existing_id] = DiscoveredController(
-            existing.controller_id,
-            existing.controller_type,
-            existing.name,
-            existing.vendor_id or device.vendor_id,
-            existing.product_id or device.product_id,
-            tuple(dict.fromkeys(existing.available_axes + device.available_axes)),
-            existing.input_id or device.input_id,
-        )
-
-    @staticmethod
-    def _matching_joystick_id(
-        device: DiscoveredController,
-        discovered: dict[str, DiscoveredController],
-    ) -> str | None:
-        if device.controller_type is not ControllerType.JOYSTICK:
-            return None
-        candidates = [
-            (controller_id, item)
-            for controller_id, item in discovered.items()
-            if item.controller_type is ControllerType.JOYSTICK
-            and item.name.casefold() == device.name.casefold()
-            and (
-                item.vendor_id is None
-                or device.vendor_id is None
-                or item.vendor_id == device.vendor_id
-            )
-            and (
-                item.product_id is None
-                or device.product_id is None
-                or item.product_id == device.product_id
-            )
-            and bool(item.input_id) != bool(device.input_id)
-        ]
-        if len(candidates) != 1:
-            return None
-        return candidates[0][0]
+            self._sdl_input.start()
 
     def _create_controller(
         self, controller_id: str, data: DiscoveredController
@@ -364,6 +185,7 @@ class ControllerManager(QObject):
                 data.name,
                 data.vendor_id,
                 data.product_id,
+                data.input_id,
             )
         profile = self._profile(controller_id)
         return JoystickController(
@@ -385,7 +207,7 @@ class ControllerManager(QObject):
             and input_controller.connected
             else None
         )
-        self._joystick_input.select_device(input_id)
+        self._sdl_input.select_device(input_id)
 
     def _reuse_disconnected_ids(
         self, devices: dict[str, DiscoveredController]
@@ -472,15 +294,13 @@ class ControllerManager(QObject):
         )
 
     def _on_sdl_devices_changed(self, devices):
-        self._sdl_devices = {
-            device.controller_id: device for device in devices
-        }
         try:
-            self._apply_discovered_devices(self._discover_devices())
+            self._apply_discovered_devices(
+                {device.controller_id: device for device in devices}
+            )
         except Exception as error:
-            logger.exception("Could not update the shared joystick registry")
-            self._scan_error = str(error)
-            self.scan_failed.emit(str(error))
+            logger.exception("Could not update the SDL controller registry")
+            self.joystick_input_failed.emit(str(error))
 
     def _on_joystick_axes_changed(self, input_id: str, axes: dict):
         selected = self._controllers.get(self._input_controller_id)
@@ -500,19 +320,6 @@ class ControllerManager(QObject):
         ):
             self.joystick_buttons_changed.emit(selected.id, buttons)
 
-    def _on_joystick_input_status_changed(
-        self, input_id: str, message: str, state: str
-    ):
-        selected = self._controllers.get(self._input_controller_id)
-        if (
-            isinstance(selected, JoystickController)
-            and selected.input_id == input_id
-        ):
-            self.joystick_status_changed.emit(selected.id, message, state)
-
-    def _on_joystick_input_error(self, message: str):
-        self.joystick_input_failed.emit(message)
-
     def _load_config(self, config: dict):
         self._loaded_config = config
         bindings = config.get("keyboard_bindings", {})
@@ -528,6 +335,8 @@ class ControllerManager(QObject):
                 raise ValueError(
                     f"Invalid controller type in profile {controller_id!r}"
                 ) from error
+            if controller_type is ControllerType.KEYBOARD:
+                continue
             data = {
                 "name": profile.get("name") or controller_id,
                 "vendor_id": profile.get("vendor_id"),
@@ -554,15 +363,16 @@ class ControllerManager(QObject):
             return
         controllers = {}
         for controller in self._controllers.values():
+            if not isinstance(controller, JoystickController):
+                continue
             profile = {
                 "type": controller.controller_type.value,
                 "name": controller.name,
                 "vendor_id": controller.vendor_id,
                 "product_id": controller.product_id,
             }
-            if isinstance(controller, JoystickController):
-                profile["axis_mapping"] = controller.axis_mapping
-                profile["inverted_axes"] = sorted(controller.inverted_axes)
+            profile["axis_mapping"] = controller.axis_mapping
+            profile["inverted_axes"] = sorted(controller.inverted_axes)
             controllers[controller.id] = profile
 
         config = {

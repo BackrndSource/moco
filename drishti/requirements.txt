@@ -6,6 +6,8 @@ protobuf>=4.0
 
 # UI Framework
 PyQt5>=5.15.0
+PySDL2==0.9.17
+pysdl2-dll==2.32.10
 
 # High-performance plotting for real-time data
 pyqtgraph>=0.13.0
@@ -15,3 +17,6 @@ PyOpenGL>=3.1.6
 
 # Numerical computations
 numpy>=1.21.0
+
+# Local interface addresses and subnet masks for LAN discovery
+psutil>=5.9.0
