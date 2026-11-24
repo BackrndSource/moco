@@ -50,7 +50,25 @@ JOYSTICK_HAT_DIRECTION_LABELS = {
 }
 
 
-class KeySequenceCaptureEdit(QLineEdit):
+def format_joystick_control(control: JoystickControl) -> str:
+    if control.kind is JoystickControlKind.BUTTON:
+        return f"Bot\u00f3n {control.index + 1}"
+    direction = JOYSTICK_HAT_DIRECTION_LABELS[control.direction]
+    return f"Cruceta {control.index + 1}: {direction}"
+
+
+def format_joystick_binding(controls: tuple[JoystickControl, ...]) -> str:
+    return ", ".join(format_joystick_control(control) for control in controls)
+
+
+class WheelSafeComboBox(QComboBox):
+    """Keep page scrolling from changing a selector under the pointer."""
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
+class ActionBindingCaptureEdit(QLineEdit):
     capture_started = pyqtSignal(object)
     key_captured = pyqtSignal(object, str)
     capture_cancelled = pyqtSignal(object)
@@ -61,8 +79,8 @@ class KeySequenceCaptureEdit(QLineEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
+        self.joystick_capture = False
         self.setPlaceholderText("Haz clic para asignar una tecla")
-        self.setPlaceholderText("Pulsa una o más teclas...")
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
@@ -74,6 +92,13 @@ class KeySequenceCaptureEdit(QLineEdit):
 
     def keyPressEvent(self, event: QKeyEvent):
         if event.isAutoRepeat():
+            event.accept()
+            return
+        if self.joystick_capture:
+            if event.key() == Qt.Key_Escape:
+                self.capture_cancelled.emit(self)
+            elif event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                self.capture_confirmed.emit(self)
             event.accept()
             return
         if event.key() == Qt.Key_Escape:
@@ -124,18 +149,22 @@ class ControllerSettingsWidget(QWidget):
     def __init__(self, controller_manager: ControllerManager, parent=None):
         super().__init__(parent)
         self.controller_manager = controller_manager
-        self._key_editors: dict[ControllerAction, KeySequenceCaptureEdit] = {}
+        self._action_editors: dict[ControllerAction, ActionBindingCaptureEdit] = {}
         self._axis_selectors: dict[str, QComboBox] = {}
         self._axis_inverters: dict[str, QCheckBox] = {}
         self._turn_secondary_selector: QComboBox | None = None
+        self._capture_controls: set[JoystickControl] = set()
+        self._joystick_capture_candidate: list[JoystickControl] = []
         self._selected_controller_id = None
         self._preview_controller_id = None
         self._preview_axes: dict[str, float] = {}
-        self._active_key_editor: KeySequenceCaptureEdit | None = None
-        self._active_key_action: ControllerAction | None = None
-        self._key_capture_original = ""
-        self._key_capture_candidate: list[str] = []
-        self._key_capture_buttons: dict[
+        self._active_action_editor: ActionBindingCaptureEdit | None = None
+        self._active_action: ControllerAction | None = None
+        self._active_capture_controller_id: str | None = None
+        self._active_capture_type: ControllerType | None = None
+        self._capture_original = ""
+        self._keyboard_capture_candidate: list[str] = []
+        self._action_capture_buttons: dict[
             ControllerAction, tuple[QPushButton, QPushButton, QPushButton]
         ] = {}
         self._setup_ui()
@@ -195,11 +224,11 @@ class ControllerSettingsWidget(QWidget):
         self.empty_detail_label.setWordWrap(True)
         details_content_layout.addWidget(self.empty_detail_label)
 
-        self.keyboard_group = self._create_keyboard_group()
-        details_content_layout.addWidget(self.keyboard_group)
-
         self.joystick_group = self._create_joystick_group()
         details_content_layout.addWidget(self.joystick_group)
+
+        self.action_group = self._create_action_group()
+        details_content_layout.addWidget(self.action_group)
         details_content_layout.addStretch()
 
         details_scroll = QScrollArea()
@@ -213,31 +242,31 @@ class ControllerSettingsWidget(QWidget):
         root.addWidget(content_widget, 1)
 
         self.status_bar = StatusBar()
-        self.status_label = QLabel("Los joysticks se detectan mediante SDL2.")
+        self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
         self.status_bar.content_layout.addWidget(self.status_label, 1)
         root.addWidget(self.status_bar)
 
-    def _create_keyboard_group(self) -> QGroupBox:
-        group = QGroupBox("Asignación de teclas")
+    def _create_action_group(self) -> QGroupBox:
+        group = QGroupBox("Asignación de acciones")
         layout = QVBoxLayout(group)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         for action, label in CONTROLLER_ACTION_LABELS.items():
-            editor = KeySequenceCaptureEdit()
+            editor = ActionBindingCaptureEdit()
             editor.setText(
                 self._normalize_key_binding(
                     self.controller_manager.keyboard_bindings[action]
                 )
             )
-            editor.capture_started.connect(self._start_key_capture)
+            editor.capture_started.connect(self._start_action_capture)
             editor.key_captured.connect(self._on_key_captured)
-            editor.capture_cancelled.connect(self._cancel_key_capture)
-            editor.capture_confirmed.connect(self._confirm_key_capture)
-            editor.focus_left.connect(self._on_key_capture_focus_left)
+            editor.capture_cancelled.connect(self._cancel_action_capture)
+            editor.capture_confirmed.connect(self._confirm_action_capture)
+            editor.focus_left.connect(self._on_action_capture_focus_left)
             editor.capture_message.connect(self._show_key_capture_message)
-            self._key_editors[action] = editor
+            self._action_editors[action] = editor
 
             row = QWidget()
             row_layout = QHBoxLayout(row)
@@ -250,7 +279,7 @@ class ControllerSettingsWidget(QWidget):
             confirm_button.setFocusPolicy(Qt.NoFocus)
             confirm_button.clicked.connect(
                 lambda _, selected_editor=editor: (
-                    self._confirm_key_capture(selected_editor)
+                    self._confirm_action_capture(selected_editor)
                 )
             )
             cancel_button = QPushButton("×")
@@ -258,7 +287,7 @@ class ControllerSettingsWidget(QWidget):
             cancel_button.setFocusPolicy(Qt.NoFocus)
             cancel_button.clicked.connect(
                 lambda _, selected_editor=editor: (
-                    self._cancel_key_capture(selected_editor)
+                    self._cancel_action_capture(selected_editor)
                 )
             )
             clear_button = QPushButton("⌫")
@@ -266,7 +295,7 @@ class ControllerSettingsWidget(QWidget):
             clear_button.setFocusPolicy(Qt.NoFocus)
             clear_button.clicked.connect(
                 lambda _, selected_action=action: (
-                    self._clear_key_binding(selected_action)
+                    self._clear_action_binding(selected_action)
                 )
             )
             for button in (confirm_button, cancel_button, clear_button):
@@ -288,7 +317,7 @@ class ControllerSettingsWidget(QWidget):
                 button.hide()
                 row_layout.addWidget(button, 0, Qt.AlignVCenter)
             row_layout.addWidget(clear_button, 0, Qt.AlignVCenter)
-            self._key_capture_buttons[action] = (
+            self._action_capture_buttons[action] = (
                 confirm_button,
                 cancel_button,
                 clear_button,
@@ -328,44 +357,98 @@ class ControllerSettingsWidget(QWidget):
             for index in range(sequence.count())
         ]
 
-    def _start_key_capture(self, editor: KeySequenceCaptureEdit):
-        if self._active_key_editor is editor:
+    def _start_action_capture(self, editor: ActionBindingCaptureEdit):
+        if self._active_action_editor is editor:
             return
-        if self._active_key_editor is not None:
-            self._finish_key_capture(commit=True)
+        if self._active_action_editor is not None:
+            self._finish_action_capture(commit=True)
 
-        self._active_key_editor = editor
-        self._active_key_action = next(
-            action for action, field in self._key_editors.items() if field is editor
+        controller = self.controller_manager.get_controller(
+            self._selected_controller_id
         )
-        self._key_capture_original = editor.text()
-        self._key_capture_candidate = []
-        editor.clear()
-        editor.setPlaceholderText("Esperando que pulses una tecla...")
+        if not isinstance(controller, (KeyboardController, JoystickController)):
+            return
+        if (
+            isinstance(controller, JoystickController)
+            and not self.preview_controller_id
+        ):
+            self._set_capture_status(
+                "Conecta el joystick para asignar sus controles.", error=True
+            )
+            return
+
+        self._begin_action_capture(editor, controller)
+        if isinstance(controller, JoystickController):
+            self._set_capture_status(
+                f"Pulsa uno o varios botones o direcciones de cruceta para "
+                f"{CONTROLLER_ACTION_LABELS[self._active_action]}."
+            )
+        else:
+            self._set_capture_status(
+                "Esperando teclas para registrarlas. Pulsa una o m\u00e1s, una por una."
+            )
+
+    def _begin_action_capture(
+        self,
+        editor: ActionBindingCaptureEdit,
+        controller: KeyboardController | JoystickController,
+    ):
+        action = next(
+            action for action, field in self._action_editors.items() if field is editor
+        )
+        self._active_action_editor = editor
+        self._active_action = action
+        self._active_capture_controller_id = controller.id
+        self._active_capture_type = controller.controller_type
+        self._capture_original = editor.text()
+        self._keyboard_capture_candidate = []
+        self._joystick_capture_candidate = list(
+            controller.action_bindings.get(action, ())
+            if isinstance(controller, JoystickController)
+            else ()
+        )
+
+        joystick_capture = controller.controller_type is ControllerType.JOYSTICK
+        editor.joystick_capture = joystick_capture
+        editor.setText(
+            format_joystick_binding(tuple(self._joystick_capture_candidate))
+            if joystick_capture
+            else ""
+        )
+        editor.setPlaceholderText(
+            "Pulsa controles de cruceta o botones; puedes a\u00f1adir varios..."
+            if joystick_capture
+            else "Esperando que pulses una tecla..."
+        )
         editor.setStyleSheet("border: 2px solid #4CAF50; padding: 6px;")
-        editor.setToolTip("Capturando teclas sucesivas; ✓ guarda, × cancela.")
-        self._set_keyboard_capture_status(
-            "Esperando teclas para registrarlas. Pulsa una o más, una por una."
+        editor.setToolTip(
+            "Capturando controles. Pulsa varios y confirma para guardarlos."
+            if joystick_capture
+            else "Capturando teclas sucesivas; pulsa confirmar para guardar."
         )
-        buttons = self._key_capture_buttons[self._active_key_action]
+
+        buttons = self._action_capture_buttons[action]
         buttons[0].show()
         buttons[1].show()
         application = QApplication.instance()
         if application is not None:
             application.installEventFilter(self)
 
-    def _on_key_captured(self, editor: KeySequenceCaptureEdit, key: str):
-        if editor is not self._active_key_editor:
+    def _on_key_captured(self, editor: ActionBindingCaptureEdit, key: str):
+        if (
+            editor is not self._active_action_editor
+            or self._active_capture_type is not ControllerType.KEYBOARD
+        ):
             return
-        if key in self._key_capture_candidate:
+        if key in self._keyboard_capture_candidate:
             editor.setToolTip(f"{key} ya está en esta secuencia; se omite.")
-            self._set_keyboard_capture_status(
+            self._set_capture_status(
                 f"{key} ya está en esta secuencia; se omite.", error=True
             )
             return
-        if len(self._key_capture_candidate) >= 4:
+        if len(self._keyboard_capture_candidate) >= 4:
             editor.setToolTip("La secuencia admite hasta cuatro teclas.")
-            self._set_keyboard_capture_status(
+            self._set_capture_status(
                 "La secuencia admite hasta cuatro teclas.", error=True
             )
             return
@@ -374,7 +457,7 @@ class ControllerSettingsWidget(QWidget):
             (
                 action
                 for action, binding in bindings.items()
-                if action != self._active_key_action
+                if action != self._active_action
                 and key in self._key_binding_keys(binding)
             ),
             None,
@@ -385,89 +468,122 @@ class ControllerSettingsWidget(QWidget):
                 f"{CONTROLLER_ACTION_LABELS[duplicate_action]}; no se permite."
             )
             editor.setToolTip(message)
-            self._set_keyboard_capture_status(message, error=True)
+            self._set_capture_status(message, error=True)
             return
-        self._key_capture_candidate.append(key)
-        editor.setText(", ".join(self._key_capture_candidate))
+        self._keyboard_capture_candidate.append(key)
+        editor.setText(", ".join(self._keyboard_capture_candidate))
         editor.setToolTip("Capturando teclas sucesivas; ✓ guarda, × cancela.")
-        self._set_keyboard_capture_status(
+        self._set_capture_status(
             f"Tecla {key} registrada. Puedes pulsar otra o confirmar."
         )
 
-    def _show_key_capture_message(self, editor: KeySequenceCaptureEdit, message: str):
-        if editor is not self._active_key_editor:
+    def _show_key_capture_message(self, editor: ActionBindingCaptureEdit, message: str):
+        if editor is not self._active_action_editor:
             return
         editor.setToolTip(message)
-        self._set_keyboard_capture_status(message, error=True)
+        self._set_capture_status(message, error=True)
 
-    def _confirm_key_capture(self, editor: KeySequenceCaptureEdit):
-        if editor is self._active_key_editor:
-            self._finish_key_capture(commit=True)
+    def _confirm_action_capture(self, editor: ActionBindingCaptureEdit):
+        if editor is self._active_action_editor:
+            self._finish_action_capture(commit=True)
 
-    def _cancel_key_capture(self, editor: KeySequenceCaptureEdit):
-        if editor is self._active_key_editor:
-            self._finish_key_capture(commit=False)
+    def _cancel_action_capture(self, editor: ActionBindingCaptureEdit):
+        if editor is self._active_action_editor:
+            self._finish_action_capture(commit=False)
 
-    def _on_key_capture_focus_left(self, editor: KeySequenceCaptureEdit):
-        if editor is not self._active_key_editor:
+    def _on_action_capture_focus_left(self, editor: ActionBindingCaptureEdit):
+        if editor is not self._active_action_editor:
             return
-        buttons = self._key_capture_buttons[self._active_key_action]
+        buttons = self._action_capture_buttons[self._active_action]
         if QApplication.focusWidget() in buttons:
             return
-        self._finish_key_capture(commit=True)
+        self._finish_action_capture(commit=True)
 
-    def _finish_key_capture(self, commit: bool):
-        editor = self._active_key_editor
-        action = self._active_key_action
+    def _finish_action_capture(self, commit: bool):
+        editor = self._active_action_editor
+        action = self._active_action
         if editor is None or action is None:
             return
 
-        if commit and self._key_capture_candidate:
-            self.controller_manager.set_keyboard_binding(
-                action, ", ".join(self._key_capture_candidate)
-            )
+        controller = self.controller_manager.get_controller(
+            self._active_capture_controller_id
+        )
+        capture_type = self._active_capture_type
+        if capture_type is ControllerType.JOYSTICK:
+            if (
+                commit
+                and isinstance(controller, JoystickController)
+                and self._joystick_capture_candidate
+            ):
+                self.controller_manager.set_joystick_action_binding(
+                    controller.id,
+                    action,
+                    tuple(self._joystick_capture_candidate),
+                )
+            else:
+                editor.setText(self._capture_original)
+        elif capture_type is ControllerType.KEYBOARD:
+            if commit and self._keyboard_capture_candidate:
+                self.controller_manager.set_keyboard_binding(
+                    action, ", ".join(self._keyboard_capture_candidate)
+                )
+            else:
+                editor.setText(self._capture_original)
         else:
-            editor.setText(self._key_capture_original)
+            editor.setText(self._capture_original)
 
         editor.setStyleSheet("")
         editor.setToolTip("")
-        editor.setPlaceholderText("Pulsa una o más teclas...")
-        self._active_key_editor = None
-        self._active_key_action = None
-        self._key_capture_candidate = []
-        buttons = self._key_capture_buttons[action]
+        editor.setPlaceholderText(
+            "Haz clic para asignar botones o direcciones de cruceta"
+            if capture_type is ControllerType.JOYSTICK
+            else "Haz clic para asignar una tecla"
+        )
+        editor.joystick_capture = False
+        self._active_action_editor = None
+        self._active_action = None
+        self._active_capture_controller_id = None
+        self._active_capture_type = None
+        self._keyboard_capture_candidate = []
+        self._joystick_capture_candidate = []
+        buttons = self._action_capture_buttons[action]
         buttons[0].hide()
         buttons[1].hide()
         application = QApplication.instance()
         if application is not None:
             application.removeEventFilter(self)
         editor.deselect()
-        self._restore_status_bar_after_key_capture()
+        self._restore_status_after_capture()
 
-    def _clear_key_binding(self, action: ControllerAction):
-        if action == self._active_key_action:
-            self._finish_key_capture(commit=False)
-        self.controller_manager.set_keyboard_binding(action, "")
-        self._key_editors[action].clear()
+    def _clear_action_binding(self, action: ControllerAction):
+        if action == self._active_action:
+            self._finish_action_capture(commit=False)
+        controller = self.controller_manager.get_controller(
+            self._selected_controller_id
+        )
+        if isinstance(controller, JoystickController):
+            self.controller_manager.set_joystick_action_binding(
+                controller.id, action, None
+            )
+        elif isinstance(controller, KeyboardController):
+            self.controller_manager.set_keyboard_binding(action, "")
+        self._action_editors[action].clear()
 
-    def _set_keyboard_capture_status(self, message: str, error: bool = False):
+    def _set_capture_status(self, message: str, error: bool = False):
         self.status_label.setStyleSheet(
             "color: #f44336;" if error else "color: #81C784;"
         )
         self.status_label.setText(message)
 
-    def _restore_status_bar_after_key_capture(self):
+    def _restore_status_after_capture(self):
         if self.controller_manager.configuration_error:
             self._show_configuration_error(self.controller_manager.configuration_error)
-        else:
-            self.status_label.setStyleSheet("")
-            self.status_label.setText("Los joysticks se detectan mediante SDL2.")
 
     def eventFilter(self, watched, event):
-        editor = self._active_key_editor
+        editor = self._active_action_editor
         buttons = (
-            self._key_capture_buttons[self._active_key_action]
-            if self._active_key_action is not None
+            self._action_capture_buttons[self._active_action]
+            if self._active_action is not None
             else ()
         )
         if (
@@ -478,17 +594,20 @@ class ControllerSettingsWidget(QWidget):
             and watched not in buttons
             and not editor.isAncestorOf(watched)
         ):
-            self._finish_key_capture(commit=True)
+            self._finish_action_capture(commit=True)
         return super().eventFilter(watched, event)
 
-    def _create_joystick_group(self) -> QGroupBox:
-        group = QGroupBox("Asignación de ejes")
-        layout = QVBoxLayout(group)
+    def _create_joystick_group(self) -> QWidget:
+        group = QWidget()
+        layout = QHBoxLayout(group)
+        layout.setContentsMargins(0, 0, 0, 0)
+        axis_group = QGroupBox("Asignación de ejes")
+        axis_layout = QVBoxLayout(axis_group)
         self.axis_availability_label = QLabel(
             "No se pudieron detectar los ejes de este joystick."
         )
         self.axis_availability_label.setWordWrap(True)
-        layout.addWidget(self.axis_availability_label)
+        axis_layout.addWidget(self.axis_availability_label)
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
@@ -500,9 +619,13 @@ class ControllerSettingsWidget(QWidget):
             row = QWidget()
             row_layout = QHBoxLayout(row)
             row_layout.setContentsMargins(0, 0, 0, 0)
-            selector = QComboBox()
+            selector = WheelSafeComboBox()
             selector.view().setSpacing(2)
-            selector.currentIndexChanged.connect(self._save_joystick_settings)
+            selector.currentIndexChanged.connect(
+                lambda _, selected_action=action: self._on_axis_selector_changed(
+                    selected_action
+                )
+            )
             self._axis_selectors[action] = selector
             row_layout.addWidget(selector, 1)
 
@@ -514,9 +637,9 @@ class ControllerSettingsWidget(QWidget):
                 row_layout.addWidget(primary_invert)
 
                 row_layout.addWidget(QLabel("/"))
-                secondary_selector = QComboBox()
+                secondary_selector = WheelSafeComboBox()
                 secondary_selector.view().setSpacing(2)
-                secondary_selector.addItem("", None)
+                secondary_selector.addItem("Ninguno", None)
                 self._turn_secondary_selector = secondary_selector
                 secondary_selector.currentIndexChanged.connect(
                     self._on_turn_secondary_axis_changed
@@ -544,11 +667,12 @@ class ControllerSettingsWidget(QWidget):
             label_layout.addWidget(field_label)
             label_layout.addStretch()
             form.addRow(label_container, row)
-        layout.addLayout(form)
+        axis_layout.addLayout(form)
+        layout.addWidget(axis_group, 1)
 
         preview_group = QGroupBox("Prueba del joystick")
         preview_layout = QVBoxLayout(preview_group)
-        self.preview_joystick = VelocityJoystick(size=120, mouse_enabled=False)
+        self.preview_joystick = VelocityJoystick(size=90, mouse_enabled=False)
         preview_layout.addWidget(self.preview_joystick, 0, Qt.AlignHCenter)
         self.preview_speed_slider = NormalizedValueSlider("Velocidad")
         self.preview_speed_slider.set_read_only()
@@ -556,18 +680,9 @@ class ControllerSettingsWidget(QWidget):
             QSizePolicy.Expanding, QSizePolicy.Fixed
         )
         preview_layout.addWidget(self.preview_speed_slider)
-        self.preview_buttons_input = QLineEdit()
-        self.preview_buttons_input.setReadOnly(True)
-        self.preview_buttons_input.setPlaceholderText(
-            "Botones y direcciones de cruceta pulsados..."
-        )
-        self.preview_buttons_input.setSizePolicy(
-            QSizePolicy.Expanding, QSizePolicy.Fixed
-        )
-        preview_layout.addWidget(self.preview_buttons_input)
-        preview_layout.addStretch()
         preview_group.setMaximumWidth(320)
-        layout.addWidget(preview_group, 0, Qt.AlignHCenter)
+        preview_group.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        layout.addWidget(preview_group)
         group.hide()
         return group
 
@@ -643,6 +758,13 @@ class ControllerSettingsWidget(QWidget):
         self._emit_preview_controller_changed()
 
     def _emit_preview_controller_changed(self):
+        if self._active_action_editor is not None:
+            self._finish_action_capture(commit=False)
+            self._show_controller(
+                self.controller_manager.get_controller(self._selected_controller_id)
+            )
+        self._capture_controls.clear()
+        self._joystick_capture_candidate = []
         controller = self.controller_manager.get_controller(
             self._selected_controller_id
         )
@@ -656,7 +778,6 @@ class ControllerSettingsWidget(QWidget):
         self._preview_controller_id = controller_id or None
         self._preview_axes = {}
         self.preview_joystick.reset()
-        self.preview_buttons_input.clear()
         self.preview_speed_slider.set_input_value(0.0)
         self.preview_controller_changed.emit(controller_id)
 
@@ -677,12 +798,20 @@ class ControllerSettingsWidget(QWidget):
         is_keyboard = isinstance(controller, KeyboardController)
         is_joystick = isinstance(controller, JoystickController)
         self.empty_detail_label.setVisible(controller is None)
-        self.keyboard_group.setVisible(is_keyboard)
+        self.action_group.setVisible(is_keyboard or is_joystick)
         self.joystick_group.setVisible(is_joystick)
         if is_joystick:
             self._load_joystick_settings(controller)
         else:
             self.preview_joystick.reset()
+            if is_keyboard:
+                for action, editor in self._action_editors.items():
+                    editor.setPlaceholderText("Haz clic para asignar una tecla")
+                    editor.setText(
+                        self._normalize_key_binding(
+                            self.controller_manager.keyboard_bindings[action]
+                        )
+                    )
 
     def _load_joystick_settings(self, controller: JoystickController):
         axes_available = bool(controller.available_axes)
@@ -690,6 +819,7 @@ class ControllerSettingsWidget(QWidget):
         for action, selector in self._axis_selectors.items():
             selector.blockSignals(True)
             selector.clear()
+            selector.addItem("Ninguno", None)
             for axis in controller.available_axes:
                 selector.addItem(JOYSTICK_AXIS_LABELS[axis], axis)
             index = selector.findData(controller.axis_mapping.get(action))
@@ -697,12 +827,15 @@ class ControllerSettingsWidget(QWidget):
                 selector.setCurrentIndex(index)
             selector.setEnabled(axes_available)
             selector.blockSignals(False)
+            self._axis_inverters[action].setEnabled(
+                axes_available and selector.currentData() is not None
+            )
             if action == "turn":
                 secondary_selector = self._turn_secondary_selector
                 if secondary_selector is not None:
                     secondary_selector.blockSignals(True)
                     secondary_selector.clear()
-                    secondary_selector.addItem("", None)
+                    secondary_selector.addItem("Ninguno", None)
                     for axis in controller.available_axes:
                         secondary_selector.addItem(JOYSTICK_AXIS_LABELS[axis], axis)
                     secondary_index = secondary_selector.findData(
@@ -721,10 +854,15 @@ class ControllerSettingsWidget(QWidget):
                         "turn_secondary" in controller.inverted_axes
                     )
                     secondary_inverter.blockSignals(False)
-            self._axis_inverters[action].setEnabled(axes_available)
             self._axis_inverters[action].blockSignals(True)
             self._axis_inverters[action].setChecked(action in controller.inverted_axes)
             self._axis_inverters[action].blockSignals(False)
+        for action, editor in self._action_editors.items():
+            control = controller.action_bindings.get(action)
+            editor.setText(format_joystick_binding(control) if control else "")
+            editor.setPlaceholderText(
+                "Haz clic para asignar botones o direcciones de cruceta"
+            )
         self._apply_joystick_preview(controller)
 
     @pyqtSlot(str, object)
@@ -750,15 +888,51 @@ class ControllerSettingsWidget(QWidget):
     ):
         if controller_id != self._preview_controller_id:
             return
-        labels = []
-        for control in controls:
-            if control.kind is JoystickControlKind.BUTTON:
-                labels.append(f"Botón {control.index + 1}")
-            elif control.direction is not None:
-                direction = JOYSTICK_HAT_DIRECTION_LABELS[control.direction]
-                labels.append(f"Cruceta {control.index + 1}: {direction}")
-        pressed = ", ".join(labels)
-        self.preview_buttons_input.setText(pressed)
+
+        pressed_controls = set(controls)
+        controller = self.controller_manager.get_controller(controller_id)
+        if (
+            self._active_action_editor is not None
+            and self._active_capture_type is ControllerType.JOYSTICK
+            and self._active_capture_controller_id == controller_id
+            and isinstance(controller, JoystickController)
+        ):
+            newly_pressed = sorted(
+                pressed_controls - self._capture_controls,
+                key=lambda control: (
+                    control.kind.value,
+                    control.index,
+                    control.direction.value if control.direction else "",
+                ),
+            )
+            for control in newly_pressed:
+                if control in self._joystick_capture_candidate:
+                    continue
+                duplicate_action = next(
+                    (
+                        action
+                        for action, bindings in controller.action_bindings.items()
+                        if action != self._active_action and control in bindings
+                    ),
+                    None,
+                )
+                if duplicate_action is not None:
+                    control_label = format_joystick_control(control)
+                    self._set_capture_status(
+                        f"{control_label} ya está asignado a "
+                        f"{CONTROLLER_ACTION_LABELS[duplicate_action]}.",
+                        error=True,
+                    )
+                    continue
+                self._joystick_capture_candidate.append(control)
+                self._active_action_editor.setText(
+                    format_joystick_binding(tuple(self._joystick_capture_candidate))
+                )
+                self._set_capture_status(
+                    f"{format_joystick_control(control)} añadido a la asignación."
+                )
+
+        self._capture_controls = pressed_controls
 
     def _apply_joystick_preview(self, controller: JoystickController):
         if not self._preview_axes or controller.id != self._preview_controller_id:
@@ -783,6 +957,13 @@ class ControllerSettingsWidget(QWidget):
         speed = mapped_value("speed")
         self.preview_joystick.set_position(turn, forward)
         self.preview_speed_slider.set_input_value(speed)
+
+    def _on_axis_selector_changed(self, action: str):
+        selector = self._axis_selectors[action]
+        self._axis_inverters[action].setEnabled(
+            selector.isEnabled() and selector.currentData() is not None
+        )
+        self._save_joystick_settings()
 
     def _on_turn_secondary_axis_changed(self):
         selector = self._turn_secondary_selector

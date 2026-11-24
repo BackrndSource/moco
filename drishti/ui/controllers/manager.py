@@ -152,6 +152,50 @@ class ControllerManager(QObject):
         self._save_config()
         self.controllers_changed.emit()
 
+    def set_joystick_action_binding(
+        self,
+        controller_id: str,
+        action: ControllerAction,
+        controls: tuple[JoystickControl, ...]
+        | list[JoystickControl]
+        | JoystickControl
+        | None,
+    ):
+        controller = self._controllers.get(controller_id)
+        if not isinstance(controller, JoystickController):
+            raise ValueError(f"Not a known joystick controller: {controller_id}")
+        action = ControllerAction(action)
+        bindings = dict(controller.action_bindings)
+        if controls is None:
+            bindings.pop(action, None)
+        else:
+            if isinstance(controls, JoystickControl):
+                controls = (controls,)
+            else:
+                controls = tuple(controls)
+            if not controls or any(
+                not isinstance(control, JoystickControl) for control in controls
+            ):
+                raise ValueError("Joystick bindings must contain joystick controls")
+            if len(set(controls)) != len(controls):
+                raise ValueError("A joystick action cannot repeat a control")
+            duplicate = next(
+                (
+                    bound_action
+                    for bound_action, bound_control in bindings.items()
+                    if bound_action != action
+                    and set(bound_control).intersection(controls)
+                ),
+                None,
+            )
+            if duplicate is not None:
+                raise ValueError(
+                    f"Joystick control is already assigned to {duplicate.value}"
+                )
+            bindings[action] = controls
+        controller.set_action_bindings(bindings)
+        self._save_config()
+
     def stop(self):
         self._input_stopped = True
         self._sdl_input.stop()
@@ -321,6 +365,11 @@ class ControllerManager(QObject):
                 raise ValueError(
                     f"Invalid USB IDs in profile {controller_id!r}"
                 )
+            action_bindings = profile.get("action_bindings", {})
+            if not isinstance(action_bindings, dict):
+                raise ValueError(
+                    f"Invalid joystick action bindings in profile {controller_id!r}"
+                )
             controller = JoystickController(
                 controller_id,
                 name,
@@ -328,6 +377,15 @@ class ControllerManager(QObject):
                 product_id,
                 profile.get("axis_mapping"),
                 set(profile.get("inverted_axes", [])),
+                action_bindings={
+                    ControllerAction(action): tuple(
+                        JoystickControl.from_config(control)
+                        for control in (
+                            controls if isinstance(controls, list) else [controls]
+                        )
+                    )
+                    for action, controls in action_bindings.items()
+                },
             )
             self._controllers[controller_id] = controller
 
@@ -357,6 +415,10 @@ class ControllerManager(QObject):
             }
             profile["axis_mapping"] = controller.axis_mapping
             profile["inverted_axes"] = sorted(controller.inverted_axes)
+            profile["action_bindings"] = {
+                action.value: [control.to_config() for control in controls]
+                for action, controls in controller.action_bindings.items()
+            }
             controllers[controller.id] = profile
 
         config = {

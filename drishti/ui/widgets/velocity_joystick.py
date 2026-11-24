@@ -9,6 +9,8 @@ class VelocityJoystick(QWidget):
     """Two-axis joystick that emits normalized linear and angular input."""
 
     position_changed = pyqtSignal(float, float)
+    TRACK_EDGE_GAP = 1.0
+    THUMB_RADIUS = 9.0
 
     def __init__(
         self, parent=None, size: int = 136, mouse_enabled: bool = True
@@ -33,28 +35,29 @@ class VelocityJoystick(QWidget):
         painter.setOpacity(1.0 if self.isEnabled() else 0.45)
 
         center = QPointF(self.width() / 2.0, self.height() / 2.0)
-        radius = min(self.width(), self.height()) / 2.0 - 12.0
+        track_radius = self._track_radius()
+        travel_radius = self._travel_radius()
 
         painter.setPen(QColor("#777"))
         painter.setBrush(QColor("#333"))
-        painter.drawEllipse(center, radius, radius)
+        painter.drawEllipse(center, track_radius, track_radius)
         painter.setPen(QColor("#555"))
         painter.drawLine(
-            QPointF(center.x() - radius, center.y()),
-            QPointF(center.x() + radius, center.y()),
+            QPointF(center.x() - track_radius, center.y()),
+            QPointF(center.x() + track_radius, center.y()),
         )
         painter.drawLine(
-            QPointF(center.x(), center.y() - radius),
-            QPointF(center.x(), center.y() + radius),
+            QPointF(center.x(), center.y() - track_radius),
+            QPointF(center.x(), center.y() + track_radius),
         )
 
         thumb = QPointF(
-            center.x() + self._x * radius,
-            center.y() - self._y * radius,
+            center.x() + self._x * travel_radius,
+            center.y() - self._y * travel_radius,
         )
         painter.setPen(QColor("#81C784"))
         painter.setBrush(QColor("#4CAF50"))
-        painter.drawEllipse(thumb, 9.0, 9.0)
+        painter.drawEllipse(thumb, self.THUMB_RADIUS, self.THUMB_RADIUS)
 
     def mousePressEvent(self, event):
         if not self._mouse_enabled:
@@ -93,7 +96,7 @@ class VelocityJoystick(QWidget):
     def _set_position(self, position: QPointF):
         center_x = self.width() / 2.0
         center_y = self.height() / 2.0
-        radius = min(self.width(), self.height()) / 2.0 - 12.0
+        radius = self._travel_radius()
         dx = position.x() - center_x
         dy = position.y() - center_y
         distance = (dx * dx + dy * dy) ** 0.5
@@ -106,6 +109,12 @@ class VelocityJoystick(QWidget):
         self._x = dx / radius
         self._y = -dy / radius
         self.update()
+
+    def _track_radius(self) -> float:
+        return min(self.width(), self.height()) / 2.0 - self.TRACK_EDGE_GAP
+
+    def _travel_radius(self) -> float:
+        return max(1.0, self._track_radius() - self.THUMB_RADIUS)
 
     def _emit_position(self):
         self.position_changed.emit(self._x, self._y)

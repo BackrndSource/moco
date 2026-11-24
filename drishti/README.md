@@ -54,8 +54,9 @@ assignments, and keys already assigned to another action are rejected.
 Joystick axis choices are limited to axes reported by the connected joystick;
 axis choices and inversions are stored per device. Joystick input currently
 works only in **Controles**: select a connected joystick to preview its mapped
-axes in the velocity widget and see pressed button numbers. SDL2 axes are shown
-by their numeric index because generic joysticks do not provide reliable
+axes in the velocity widget and see pressed buttons and hat directions, with
+the two control kinds identified separately. SDL2 axes are shown by their
+numeric index because generic joysticks do not provide reliable
 semantic axis names. Existing X/Y/Z/RX/RY/RZ profiles are migrated to the
 corresponding SDL axis indices when available. This preview does not send
 commands to the robot. The Test tab does not currently use joystick input, and

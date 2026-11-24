@@ -36,6 +36,8 @@ class JoystickControl:
     def __post_init__(self):
         if not isinstance(self.kind, JoystickControlKind):
             raise ValueError("Unknown joystick control kind")
+        if not isinstance(self.index, int) or isinstance(self.index, bool):
+            raise ValueError("Joystick control indexes must be integers")
         if self.index < 0:
             raise ValueError("Joystick control indexes cannot be negative")
         if (self.kind is JoystickControlKind.HAT) != (self.direction is not None):
@@ -44,6 +46,28 @@ class JoystickControl:
             self.direction, JoystickHatDirection
         ):
             raise ValueError("Unknown joystick hat direction")
+
+    def to_config(self) -> dict:
+        return {
+            "kind": self.kind.value,
+            "index": self.index,
+            "direction": self.direction.value if self.direction else None,
+        }
+
+    @classmethod
+    def from_config(cls, value: dict) -> "JoystickControl":
+        if not isinstance(value, dict):
+            raise ValueError("Joystick control binding must be an object")
+        try:
+            return cls(
+                JoystickControlKind(value["kind"]),
+                value["index"],
+                JoystickHatDirection(value["direction"])
+                if value.get("direction") is not None
+                else None,
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Invalid joystick control binding") from error
 
 
 class Controller:
@@ -135,6 +159,11 @@ class JoystickController(Controller):
         inverted_axes: set[str] | None = None,
         available_axes: tuple[str, ...] = (),
         input_id: str | None = None,
+        action_bindings: dict[
+            "ControllerAction",
+            tuple[JoystickControl, ...] | list[JoystickControl] | JoystickControl,
+        ]
+        | None = None,
     ):
         super().__init__(controller_id, name, vendor_id, product_id, input_id)
         allowed_axes = self._allowed_axes()
@@ -167,13 +196,9 @@ class JoystickController(Controller):
                     raise ValueError(
                         f"Invalid joystick mapping: {action!r} -> {axis!r}"
                     )
-                if action == "turn_secondary" and axis is None:
+                if axis is None:
                     self.axis_mapping[action] = None
                     continue
-                if axis is None:
-                    raise ValueError(
-                        f"Invalid joystick mapping: {action!r} -> {axis!r}"
-                    )
                 if axis in self.LEGACY_AXIS_INDEXES and self.available_axes:
                     axis = self._migrate_legacy_axis(axis, self.available_axes)
                     if axis is None:
@@ -184,6 +209,27 @@ class JoystickController(Controller):
         self.inverted_axes = set(inverted_axes or ())
         if not self.inverted_axes.issubset(default_mapping):
             raise ValueError("Joystick inversion contains an unknown axis mapping")
+        self.action_bindings: dict[ControllerAction, tuple[JoystickControl, ...]] = {}
+        assigned_controls = set()
+        for action, action_controls in (action_bindings or {}).items():
+            action = ControllerAction(action)
+            if isinstance(action_controls, JoystickControl):
+                action_controls = (action_controls,)
+            elif isinstance(action_controls, (list, tuple)):
+                action_controls = tuple(action_controls)
+            else:
+                raise ValueError("Joystick action bindings must be control lists")
+            if not action_controls or any(
+                not isinstance(control, JoystickControl)
+                for control in action_controls
+            ):
+                raise ValueError("Joystick action bindings contain invalid controls")
+            if len(set(action_controls)) != len(action_controls):
+                raise ValueError("A joystick action cannot repeat a control")
+            if assigned_controls.intersection(action_controls):
+                raise ValueError("A joystick control cannot be assigned twice")
+            self.action_bindings[action] = action_controls
+            assigned_controls.update(action_controls)
 
     def set_mapping(
         self, axis_mapping: dict[str, str | None], inverted_axes: set[str]
@@ -200,6 +246,26 @@ class JoystickController(Controller):
         )
         self.axis_mapping = updated.axis_mapping
         self.inverted_axes = updated.inverted_axes
+
+    def set_action_bindings(
+        self,
+        action_bindings: dict[
+            "ControllerAction",
+            tuple[JoystickControl, ...] | list[JoystickControl] | JoystickControl,
+        ],
+    ):
+        updated = JoystickController(
+            self.id,
+            self.name,
+            self.vendor_id,
+            self.product_id,
+            self.axis_mapping,
+            self.inverted_axes,
+            self.available_axes,
+            self.input_id,
+            action_bindings,
+        )
+        self.action_bindings = updated.action_bindings
 
     def update_device(
         self,
@@ -231,9 +297,15 @@ class JoystickController(Controller):
                 ],
             }
             for action, default_axis in defaults.items():
-                if self.axis_mapping[action] not in self.available_axes:
+                if (
+                    self.axis_mapping[action] is not None
+                    and self.axis_mapping[action] not in self.available_axes
+                ):
                     self.axis_mapping[action] = default_axis
-            if self.axis_mapping["turn_secondary"] not in available_axes:
+            if (
+                self.axis_mapping["turn_secondary"] is not None
+                and self.axis_mapping["turn_secondary"] not in available_axes
+            ):
                 self.axis_mapping["turn_secondary"] = None
         return changed
 
