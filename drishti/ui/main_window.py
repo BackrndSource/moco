@@ -119,7 +119,9 @@ class MainWindow(QMainWindow):
 
             # Create and start telemetry thread
             self.telemetry_thread = TelemetryThread(
-                self.robot_ip, self.port, log_raw_packets=self.log_raw_packets
+                self.robot_ip,
+                self.port,
+                log_raw_packets=self.log_raw_packets,
             )
             self.telemetry_thread.sensor_data_received.connect(self._on_sensor_data)
             self.telemetry_thread.connection_status.connect(self._on_connection_status)

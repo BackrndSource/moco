@@ -31,7 +31,9 @@ def run_sensor_mode(args):
 
     try:
         window = DrishtiWindow(
-            robot_ip=args.robot, port=args.port, log_raw_packets=args.log_raw_packets
+            robot_ip=args.robot,
+            port=args.port,
+            log_raw_packets=args.log_raw_packets,
         )
         window.show()
         logger.info("Sensor mode started")
@@ -55,8 +57,8 @@ def main():
     )
     parser.add_argument(
         "--robot",
-        default="192.168.68.101",
-        help="SangamIO hostname or IP address (default: 192.168.68.101)",
+        default="192.168.1.140",
+        help="SangamIO hostname or IP address (default: 192.168.1.140)",
     )
     parser.add_argument(
         "--port", type=int, default=5555, help="SangamIO TCP port (default: 5555)"

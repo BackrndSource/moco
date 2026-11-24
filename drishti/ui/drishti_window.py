@@ -11,7 +11,12 @@ from ui.widgets.robot_discovery import RobotDiscoveryWidget
 class DrishtiWindow(QMainWindow):
     """Main window with the existing Test view and a robot discovery tab."""
 
-    def __init__(self, robot_ip: str, port: int, log_raw_packets: bool):
+    def __init__(
+        self,
+        robot_ip: str,
+        port: int,
+        log_raw_packets: bool,
+    ):
         super().__init__()
         self.setWindowTitle("Drishti - Robots")
         self.resize(1100, 800)

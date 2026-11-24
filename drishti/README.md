@@ -30,7 +30,7 @@ Options:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--robot` | `192.168.68.101` | SangamIO hostname or IP |
+| `--robot` | `192.168.1.140` | SangamIO hostname or IP |
 | `--port` | `5555` | SangamIO TCP registration and command port |
 | `--log-raw-packets` | disabled | Log raw GD32 status packets |
 | `--verbose` | disabled | Enable debug logging |
@@ -86,10 +86,10 @@ drishti/
     └── drishti_window.py
 ```
 
-`TelemetryThread` registers with SangamIO over TCP port 5555, receives sensor data over UDP port 5556, and sends control commands over TCP. Lidar point clouds are discarded before conversion to application data.
+`TelemetryThread` binds its UDP listener to the same port used for TCP before registering with SangamIO. Lidar point clouds are discarded before conversion to application data.
 
 ## Troubleshooting
 
-- If no telemetry arrives, verify SangamIO is running and that TCP 5555 and UDP 5556 are reachable.
+- If no telemetry arrives, verify SangamIO is running and that its TCP/UDP port (5555 by default) is reachable.
 - If joystick input is unavailable, check that the controller is connected and SDL2 can access it.
 - If the 3D view does not render, check that PyOpenGL and the system OpenGL drivers are installed.
