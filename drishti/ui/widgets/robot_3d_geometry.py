@@ -510,18 +510,6 @@ def rotate_geometry_x(points: np.ndarray, angle_deg: float) -> np.ndarray:
     return rotated
 
 
-def rotate_geometry_y(points: np.ndarray, angle_deg: float) -> np.ndarray:
-    """Rotate geometry around Y axis (for wheel rotation)."""
-    angle = math.radians(angle_deg)
-    cos_a = math.cos(angle)
-    sin_a = math.sin(angle)
-
-    rotated = points.copy()
-    rotated[:, 0] = points[:, 0] * cos_a + points[:, 2] * sin_a
-    rotated[:, 2] = -points[:, 0] * sin_a + points[:, 2] * cos_a
-    return rotated
-
-
 def create_lidar_turret_wireframe(radius: float, height: float,
                                    segments: int = 32, vertical_lines: int = 8) -> np.ndarray:
     """

@@ -1,8 +1,8 @@
 """
 Main window for Drishti robot visualization application.
 
-Full-screen 3D wireframe robot visualization with real-time sensor overlays
-and IMU-based orientation display. Connects to SangamIO for raw sensor data.
+Full-screen 3D wireframe robot visualization with real-time sensor data.
+Connects to SangamIO for telemetry and controls.
 """
 
 from PyQt5.QtCore import Qt, pyqtSlot, QEvent
@@ -155,31 +155,6 @@ class MainWindow(QMainWindow):
 
         # Update control panel with sensor data
         self.control_panel.update_sensors(data)
-
-        # Forward lidar scan data to 3D view overlay
-        scan_data = data.get("scan")
-        if scan_data:
-            self.robot_3d_view.update_lidar_scan(scan_data)
-
-        # Forward IMU data to 3D view for orientation
-        imu_keys = ["gyro_x", "gyro_y", "gyro_z", "tilt_x", "tilt_y", "tilt_z"]
-        if all(k in data for k in imu_keys):
-            self.robot_3d_view.update_orientation(
-                data["gyro_x"],
-                data["gyro_y"],
-                data["gyro_z"],
-                data["tilt_x"],
-                data["tilt_y"],
-                data["tilt_z"],
-            )
-        else:
-            # Debug: log which keys are missing (once)
-            if not hasattr(self, "_imu_missing_logged"):
-                self._imu_missing_logged = True
-                missing = [k for k in imu_keys if k not in data]
-                logger.warning(
-                    f"IMU keys missing from data: {missing}. Available keys: {list(data.keys())}"
-                )
 
         # Update status bar with timestamp
         timestamp = data.get("_timestamp_us", 0)

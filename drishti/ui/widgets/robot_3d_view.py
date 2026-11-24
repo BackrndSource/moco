@@ -2,7 +2,7 @@
 Full-screen 3D wireframe robot visualization widget.
 
 Replaces the 2D top-view with a see-through 3D wireframe showing
-animated internal components with IMU orientation overlay.
+animated internal components.
 """
 
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QProgressBar
@@ -11,7 +11,6 @@ from PyQt5.QtGui import QPainter, QColor, QLinearGradient
 
 import pyqtgraph.opengl as gl
 
-from .lidar_scan_overlay import LidarScanOverlay
 from .robot_3d_geometry import (
     create_cylinder_wireframe,
     create_arc_wireframe,
@@ -25,10 +24,8 @@ from .robot_3d_geometry import (
     translate_geometry,
     rotate_geometry_z,
     rotate_geometry_x,
-    rotate_geometry_y,
     rotate_wheel_x,
 )
-from ..processors.imu_processor import IMUProcessor
 
 
 # Color palette (RGBA, 0.0-1.0)
@@ -206,8 +203,6 @@ class Robot3DView(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.imu_processor = IMUProcessor()
-
         # Sensor state
         self.sensor_data = {
             'is_charging': False,
@@ -266,8 +261,6 @@ class Robot3DView(QWidget):
         self._create_scene()
         self._start_animation()
 
-        # Cache items list for fast IMU transform iteration
-        self._gl_items_list = list(self.gl_items.values())
 
     def _setup_ui(self):
         """Set up the widget layout."""
@@ -284,17 +277,11 @@ class Robot3DView(QWidget):
         # View controls overlay (top-left)
         self._create_view_overlay()
 
-        # IMU display overlay (bottom-left)
-        self._create_imu_overlay()
-
         # Battery status overlay (bottom-right)
         self._create_battery_overlay()
 
         # Button counter overlay (top-right, hidden by default)
         self._create_button_overlay()
-
-        # Lidar scan overlay (top-right, below button overlay)
-        self._create_lidar_overlay()
 
     def _create_view_overlay(self):
         """Create floating view control buttons."""
@@ -334,43 +321,6 @@ class Robot3DView(QWidget):
             layout.addWidget(btn)
 
         layout.addStretch()
-
-    def _create_imu_overlay(self):
-        """Create IMU angle display overlay."""
-        self.imu_overlay = QWidget(self.gl_widget)
-        self.imu_overlay.setStyleSheet("""
-            background-color: rgba(45, 45, 45, 180);
-            border-radius: 8px;
-        """)
-        self.imu_overlay.setFixedSize(150, 70)
-
-        layout = QVBoxLayout(self.imu_overlay)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(2)
-
-        title = QLabel("IMU Orientation")
-        title.setStyleSheet("color: #ddd; font-weight: bold; font-size: 10px; background: transparent;")
-        title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(title)
-
-        angle_layout = QHBoxLayout()
-        angle_layout.setSpacing(5)
-
-        label_style = "color: #aaa; background: transparent; font-size: 10px;"
-
-        self.roll_label = QLabel("R: 0.0")
-        self.roll_label.setStyleSheet(label_style)
-        angle_layout.addWidget(self.roll_label)
-
-        self.pitch_label = QLabel("P: 0.0")
-        self.pitch_label.setStyleSheet(label_style)
-        angle_layout.addWidget(self.pitch_label)
-
-        self.yaw_label = QLabel("Y: 0.0")
-        self.yaw_label.setStyleSheet(label_style)
-        angle_layout.addWidget(self.yaw_label)
-
-        layout.addLayout(angle_layout)
 
     def _create_battery_overlay(self):
         """Create battery status display overlay with charging animation."""
@@ -472,18 +422,9 @@ class Robot3DView(QWidget):
         home_layout.addWidget(self.home_counter_label)
         layout.addLayout(home_layout)
 
-    def _create_lidar_overlay(self):
-        """Create lidar scan visualization overlay."""
-        self.lidar_overlay = LidarScanOverlay(self.gl_widget)
-        self.lidar_overlay.hide()  # Hidden until lidar is enabled
-        # Position will be set in resizeEvent
-
     def resizeEvent(self, event):
         """Handle resize to position overlays."""
         super().resizeEvent(event)
-        # Position IMU overlay at bottom-left
-        if hasattr(self, 'imu_overlay'):
-            self.imu_overlay.move(10, self.height() - self.imu_overlay.height() - 10)
         # Position battery overlay at bottom-right
         if hasattr(self, 'battery_overlay'):
             self.battery_overlay.move(
@@ -494,12 +435,6 @@ class Robot3DView(QWidget):
         if hasattr(self, 'button_overlay'):
             self.button_overlay.move(
                 self.width() - self.button_overlay.width() - 10,
-                10
-            )
-        # Position lidar overlay at top-right
-        if hasattr(self, 'lidar_overlay'):
-            self.lidar_overlay.move(
-                self.width() - self.lidar_overlay.width() - 10,
                 10
             )
 
@@ -761,7 +696,7 @@ class Robot3DView(QWidget):
         self.animation_timer.start(16)  # ~60 FPS
 
     def _update_animation(self):
-        """Update brush/wheel/lidar animations. IMU is updated separately."""
+        """Update brush, wheel, and lidar animations."""
         # Update wheel rotation from encoder deltas
         wheel_left = self.sensor_data.get('wheel_left', 0)
         wheel_right = self.sensor_data.get('wheel_right', 0)
@@ -873,14 +808,6 @@ class Robot3DView(QWidget):
                 rotated, 0, self.LIDAR_Y_OFFSET, lidar_z
             )
             self.gl_items['lidar_spinner'].setData(pos=translated)
-
-    def _apply_imu_transform(self, roll: float, pitch: float, yaw: float):
-        """Apply IMU orientation to all robot components."""
-        for item in self._gl_items_list:
-            item.resetTransform()
-            item.rotate(yaw, 0, 0, 1)    # Yaw around Z
-            item.rotate(pitch, 1, 0, 0)  # Pitch around X
-            item.rotate(roll, 0, 1, 0)   # Roll around Y
 
     def update_sensors(self, data: dict):
         """Update sensor data from telemetry."""
@@ -1037,68 +964,6 @@ class Robot3DView(QWidget):
         if 'lidar_spinner' in self.gl_items:
             color = COLORS['lidar_spinner_active'] if enabled else COLORS['lidar_spinner']
             self.gl_items['lidar_spinner'].setData(color=color)
-        # Show/hide lidar scan overlay based on enabled state
-        if hasattr(self, 'lidar_overlay'):
-            if enabled:
-                self.lidar_overlay.show()
-            else:
-                self.lidar_overlay.hide()
-
-    def update_lidar_scan(self, points: list):
-        """Update lidar scan overlay with new point data.
-
-        Args:
-            points: List of (angle_rad, distance_m, quality) tuples
-                    Angles are in ROS REP-103 convention:
-                    - 0 rad = forward (+X)
-                    - CCW positive when viewed from above
-
-        Note: SangamIO transforms raw lidar angles to ROS REP-103 convention
-        before streaming.
-        """
-        if hasattr(self, 'lidar_overlay'):
-            self.lidar_overlay.update_scan(points)
-
-    def update_orientation(self, gyro_x: int, gyro_y: int, gyro_z: int,
-                           tilt_x: int, tilt_y: int, tilt_z: int):
-        """
-        Update orientation from IMU data.
-
-        Called at 110Hz from telemetry thread. Updates every call for
-        smooth real-time response (labels decimated separately).
-
-        Args:
-            gyro_x: Roll rate (X axis rotation) - ROS REP-103 frame
-            gyro_y: Pitch rate (Y axis rotation) - ROS REP-103 frame
-            gyro_z: Yaw rate (Z axis rotation, CCW positive) - ROS REP-103 frame
-            tilt_x, tilt_y, tilt_z: LP-filtered gravity vector
-
-        Note: SangamIO transforms raw IMU axes to ROS REP-103 convention before
-        streaming, so the input data is already in standard robot frame.
-        """
-        roll, pitch, yaw = self.imu_processor.process(
-            gyro_x, gyro_y, gyro_z,
-            tilt_x, tilt_y, tilt_z
-        )
-
-        # Always apply IMU transform for smooth updates
-        self._apply_imu_transform(roll, pitch, yaw)
-
-        # Update labels at decimated rate to reduce string operations
-        if self.imu_processor.should_update_ui():
-            self.roll_label.setText(f"R:{roll:+5.1f}")
-            self.pitch_label.setText(f"P:{pitch:+5.1f}")
-            self.yaw_label.setText(f"Y:{yaw:+5.1f}")
-
-    def reset_orientation(self):
-        """Reset IMU orientation to zero."""
-        self.imu_processor.reset()
-        self.roll_label.setText("R: 0.0")
-        self.pitch_label.setText("P: 0.0")
-        self.yaw_label.setText("Y: 0.0")
-        # Reset all transforms
-        self._apply_imu_transform(0.0, 0.0, 0.0)
-
     def keyPressEvent(self, event):
         """Handle keyboard shortcuts for view control."""
         key = event.key()
@@ -1111,7 +976,5 @@ class Robot3DView(QWidget):
             self._set_camera_preset('front')
         elif key == Qt.Key_4:
             self._set_camera_preset('side')
-        elif key == Qt.Key_R:
-            self.reset_orientation()
         else:
             super().keyPressEvent(event)
