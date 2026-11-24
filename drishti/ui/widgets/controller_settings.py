@@ -206,7 +206,7 @@ class ControllerSettingsWidget(QWidget):
         root.addWidget(self.status_bar)
 
     def _create_keyboard_group(self) -> QGroupBox:
-        group = QGroupBox("Asignacion de teclas")
+        group = QGroupBox("Asignación de teclas")
         layout = QVBoxLayout(group)
 
         form = QFormLayout()
@@ -576,7 +576,7 @@ class ControllerSettingsWidget(QWidget):
             type_text = (
                 "Teclado"
                 if controller.controller_type is ControllerType.KEYBOARD
-                else "Joystick / HID"
+                else "Joystick"
             )
             device_id_text = (
                 f"{controller.vendor_id:04X}:{controller.product_id:04X}"

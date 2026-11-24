@@ -2,7 +2,7 @@
 
 PyQt5-based real-time visualization and control client for the CRL-200S robotic vacuum with two operating modes:
 
-- **Sensor Mode**: Connect to SangamIO for raw sensor visualization (robot view)
+- **Sensor Mode**: Test view for SangamIO telemetry, plus a LAN discovery tab
 - **SLAM Mode**: Connect to DhruvaSLAM for map visualization and autonomous navigation
 
 ## Installation
@@ -18,9 +18,17 @@ pip install -r requirements.txt
 
 - `protobuf>=4.0` - Protocol buffer messaging
 - `PyQt5>=5.15.0` - GUI framework
+- `PySDL2==0.9.17` - Python bindings for joystick discovery and input
+- `pysdl2-dll==2.32.10` - SDL2 native libraries installed with pip
 - `pyqtgraph>=0.13.0` - High-performance plotting/visualization
 - `PyOpenGL>=3.1.6` - 3D graphics via OpenGL
 - `numpy>=1.21.0` - Numerical computing
+- `psutil>=5.9.0` - Required to detect the active network interface and subnet mask
+
+The SDL2 native libraries are installed by pip with `pysdl2-dll`, so Drishdi
+does not download them on first launch. On Linux distributions or processor
+architectures without a `pysdl2-dll` wheel, SDL2 must be installed through the
+system package manager.
 
 ## Usage
 
@@ -32,11 +40,44 @@ Connect to SangamIO for raw sensor data visualization:
 python drishti_ui.py sensor --robot 192.168.68.101
 ```
 
+The sensor window includes a **Test** tab (the existing robot view),
+**Descubrir robots**, and **Controles**. SDL2 enumerates joysticks at startup
+and reports device additions and removals as events; there is no manual or
+periodic controller scan. SDL2 is initialized only with its joystick
+subsystem; Drishti does not initialize SDL's video subsystem. The controls tab
+also includes **Teclado del sistema** for Qt keyboard input while Drishti is
+focused. Keyboard bindings are shared and cannot identify which physical
+keyboard produced a Qt key event. Each keyboard assignment can contain
+up to four keys pressed sequentially, without combinations; repeated keys in
+the same sequence are ignored. The confirm, cancel, and clear buttons manage
+assignments, and keys already assigned to another action are rejected.
+Joystick axis choices are limited to axes reported by the connected joystick;
+axis choices and inversions are stored per device. Joystick input currently
+works only in **Controles**: select a connected joystick to preview its mapped
+axes in the velocity widget and see pressed button numbers. SDL2 axes are shown
+by their numeric index because generic joysticks do not provide reliable
+semantic axis names. Existing X/Y/Z/RX/RY/RZ profiles are migrated to the
+corresponding SDL axis indices when available. This preview does not send
+commands to the robot. The Test tab does not currently use joystick input, and
+the joystick widget has been removed from that tab. A uniquely matching
+joystick keeps its profile after reconnection. Configuration is stored in the
+operating system's application config directory as `controllers.json`.
+
+**Descubrir robots** scans the detected private LAN for the configured
+SangamIO TCP port (5555 by default) and SSH TCP port 22. The list
+shows which ports are available for each device. Devices with the SangamIO port
+open are shown as SangamIO probable; an open port alone cannot confirm the
+service protocol. Select a result with the SangamIO port available and choose
+**Usar en pestaña Test** to connect to it. The scan does not send robot commands.
+Discovery requires `psutil` to detect the active interface mask.
+Enable **Buscar robots periódicamente** to repeat the scan automatically;
+the interval is configurable from 1 to 3600 seconds (10 seconds by default).
+
 Options:
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--robot` | 192.168.68.101 | SangamIO hostname or IP |
-| `--port` | 5555 | SangamIO port (TCP+UDP) |
+| `--port` | 5555 | SangamIO TCP command/registration port |
 | `--log-raw-packets` | disabled | Log raw GD32 status packets |
 | `--verbose` | disabled | Enable debug logging |
 
@@ -81,6 +122,9 @@ python drishti.py --robot 192.168.68.101 --verbose
 
 **Hardware Control:**
 - Drive motor enable/disable with speed control
+- SDL2 joystick axis and button preview in the Controles tab. The preview
+  displays mapped axes and pressed button numbers without sending robot
+  commands; joystick input is not enabled in the Test tab yet.
 - Lidar enable/disable with scan counter
 - Vacuum pump speed 0-100%
 - Main brush speed 0-100%
@@ -173,6 +217,11 @@ drishti/
 │   ├── sangamio_pb2.py       # SangamIO protobuf (generated)
 │   └── dhruva_pb2.py         # DhruvaSLAM protobuf (generated)
 └── ui/
+    ├── controllers/
+    │   ├── models.py          # Inheritable keyboard and joystick models
+    │   ├── sdl_input.py       # SDL2 hot-plug events and joystick input
+    │   ├── manager.py         # Shared registry and event-driven updates
+    │   └── config_store.py    # Versioned, atomic JSON persistence
     ├── main_window.py        # Sensor mode main window
     ├── slam_main_window.py   # SLAM mode main window
     ├── threads/
@@ -180,6 +229,7 @@ drishti/
     │   ├── slam_thread.py         # DhruvaSLAM data (TCP)
     │   └── odometry_thread.py     # Legacy SLAM odometry
     ├── widgets/
+    │   ├── controller_settings.py # Controller inventory and mapping editor
     │   ├── robot_3d_view.py       # 3D wireframe visualization
     │   ├── robot_3d_geometry.py   # 3D geometry primitives
     │   ├── lidar_scan_overlay.py  # Polar lidar display
@@ -198,7 +248,7 @@ drishti/
 
 **Sensor Mode (TelemetryThread):**
 1. Connects via TCP (port 5555) for registration
-2. Receives UDP unicast sensor data (port 5555)
+2. Receives UDP unicast sensor data (port 5556)
 3. TCP connection kept alive for sending commands
 4. Emits: `sensor_data_received(dict)`, `connection_status(bool, str)`
 
@@ -211,14 +261,14 @@ drishti/
 
 ### Sensor Mode (SangamIO)
 
-Uses hybrid UDP/TCP architecture on same port (5555):
-- **UDP**: Sensor streaming (low latency, no head-of-line blocking)
-- **TCP**: Commands (reliable delivery)
+Uses hybrid UDP/TCP architecture:
+- **TCP 5555**: Client registration and commands (reliable delivery)
+- **UDP 5556**: Sensor streaming (low latency, no head-of-line blocking)
 
 **Client Registration:**
 1. Client connects TCP to port 5555
 2. Server records client IP address
-3. UDP packets sent to client on same port
+3. UDP packets sent to client on port 5556
 4. When TCP disconnects, UDP streaming stops
 
 **Message Format:** Length-prefixed Protobuf
@@ -361,8 +411,8 @@ python debug_proto.py
 **No data received:**
 - Verify SangamIO is running: `ssh root@vacuum "ps aux | grep sangam"`
 - Check network: `ping 192.168.68.101`
-- Verify port 5555 is accessible (both TCP and UDP)
-- Check firewall allows UDP on port 5555
+- Verify TCP port 5555 and UDP port 5556 are accessible
+- Check firewall allows UDP on port 5556
 
 **Connection refused:**
 - Robot may not be running SangamIO

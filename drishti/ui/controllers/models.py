@@ -9,7 +9,7 @@ class ControllerType(str, Enum):
 
 
 class Controller:
-    """Base model shared by discovered physical input devices."""
+    """Base model shared by local keyboard and joystick input sources."""
 
     controller_type: ControllerType
 

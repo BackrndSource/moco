@@ -5,8 +5,7 @@ import logging
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-from .discovery import DiscoveredController
-from .models import ControllerType
+from .models import JoystickController
 
 logger = logging.getLogger(__name__)
 
@@ -114,15 +113,7 @@ class SDLInput(QObject):
         if sdl is None:
             return
 
-        devices = [
-            DiscoveredController(
-                "system:keyboard",
-                ControllerType.KEYBOARD,
-                "Teclado del sistema",
-                None,
-                None,
-            )
-        ]
+        devices = []
         joystick_count = max(0, sdl.SDL_NumJoysticks())
         for device_index in range(joystick_count):
             joystick_id = self._device_instance_id(device_index)
@@ -147,23 +138,22 @@ class SDLInput(QObject):
             )
             stable_identity = path or f"instance-{joystick_id}"
             devices.append(
-                DiscoveredController(
+                JoystickController(
                     f"sdl:joystick:{stable_identity}",
-                    ControllerType.JOYSTICK,
                     name or f"Joystick {joystick_id}",
                     vendor_id,
                     product_id,
-                    tuple(
+                    available_axes=tuple(
                         f"axis_{index}"
                         for index in range(min(axis_count, self.MAX_AXES))
                     ),
-                    str(joystick_id),
+                    input_id=str(joystick_id),
                 )
             )
 
         signature = tuple(
             (
-                device.controller_id,
+                device.id,
                 device.name,
                 device.vendor_id,
                 device.product_id,

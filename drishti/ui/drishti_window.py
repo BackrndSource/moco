@@ -57,6 +57,9 @@ class DrishtiWindow(QMainWindow):
         self.controller_manager.joystick_buttons_changed.connect(
             self.controller_settings_tab.update_joystick_buttons
         )
+        self.controller_manager.joystick_input_failed.connect(
+            self.controller_settings_tab.show_input_error
+        )
 
         self.tabs.addTab(self.test_tab, "Test")
         self.tabs.addTab(self.discovery_tab, "Descubrir robots")
@@ -91,6 +94,7 @@ class DrishtiWindow(QMainWindow):
             is_controller_tab and bool(controller_id),
             controller_id if is_controller_tab else None,
         )
+
     def closeEvent(self, event):
         self.discovery_tab.stop_discovery()
         self.controller_manager.set_joystick_input_enabled(False)

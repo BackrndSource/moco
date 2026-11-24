@@ -6,7 +6,6 @@ from pathlib import Path
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from .config_store import ControllerConfigStore
-from .discovery import DiscoveredController
 from .sdl_input import SDLInput
 from .models import (
     DEFAULT_KEY_BINDINGS,
@@ -40,22 +39,22 @@ class ControllerManager(QObject):
         self._store = ControllerConfigStore(config_path)
         self._controllers: dict[str, Controller] = {}
         self._input_controller_id: str | None = None
-        self._keyboard_bindings = {
-            action: sequence for action, sequence in DEFAULT_KEY_BINDINGS.items()
-        }
-        self._configuration_error = None
+        self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
+        self._configuration_error: str | None = None
         self._configuration_load_failed = False
-        self._loaded_config = ControllerConfigStore._empty_config()
         try:
             self._load_config(self._store.load())
         except (OSError, ValueError, TypeError) as error:
             logger.exception("Could not load controller configuration")
             self._controllers.clear()
             self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
-            self._loaded_config = ControllerConfigStore._empty_config()
             self._configuration_error = str(error)
             self._configuration_load_failed = True
             self.configuration_failed.emit(self._configuration_error)
+
+        keyboard = KeyboardController("system:keyboard", "Teclado del sistema")
+        keyboard.connected = True
+        self._controllers[keyboard.id] = keyboard
 
         self._sdl_input = SDLInput(self)
         self._sdl_input.devices_changed.connect(self._on_sdl_devices_changed)
@@ -87,61 +86,42 @@ class ControllerManager(QObject):
         self, enabled: bool, controller_id: str | None = None
     ):
         self._input_controller_id = controller_id if enabled else None
-        controller = self._controllers.get(self._input_controller_id)
-        input_id = (
-            controller.input_id
-            if isinstance(controller, JoystickController) and controller.connected
-            else None
-        )
-        self._sdl_input.select_device(input_id if enabled else None)
+        self._sync_joystick_input()
 
-    def _apply_discovered_devices(self, devices: dict[str, DiscoveredController]):
+    def _apply_devices(self, devices: dict[str, Controller]):
         devices = self._reuse_disconnected_ids(devices)
         changed = False
         discovered_ids = set(devices)
         for controller_id, data in devices.items():
+            if not isinstance(data, JoystickController):
+                raise ValueError(
+                    f"SDL reported a non-joystick device: {controller_id}"
+                )
             controller = self._controllers.get(controller_id)
             if controller is None:
-                controller = self._create_controller(controller_id, data)
-                controller.update_device(
-                    data.name,
-                    data.vendor_id,
-                    data.product_id,
-                    data.available_axes,
-                    data.input_id,
-                )
+                controller = self._create_controller(data)
                 self._controllers[controller_id] = controller
-                changed = True
+            elif not isinstance(controller, JoystickController):
+                raise ValueError(f"Controller ID is already in use: {controller_id}")
+
+            was_connected = controller.connected
+            device_changed = controller.update_device(
+                data.name,
+                data.vendor_id,
+                data.product_id,
+                data.available_axes,
+                data.input_id,
+            )
+            changed = device_changed or changed
+            if not was_connected:
                 self.controller_connected.emit(controller)
-            elif controller.controller_type is not data.controller_type:
-                controller.connected = False
-                self.controller_disconnected.emit(controller)
-                controller = self._create_controller(controller_id, data)
-                controller.update_device(
-                    data.name,
-                    data.vendor_id,
-                    data.product_id,
-                    data.available_axes,
-                    data.input_id,
-                )
-                self._controllers[controller_id] = controller
-                changed = True
-                self.controller_connected.emit(controller)
-            else:
-                was_connected = controller.connected
-                device_changed = controller.update_device(
-                    data.name,
-                    data.vendor_id,
-                    data.product_id,
-                    data.available_axes,
-                    data.input_id,
-                )
-                changed = device_changed or changed
-                if device_changed and not was_connected:
-                    self.controller_connected.emit(controller)
 
         for controller_id, controller in self._controllers.items():
-            if controller.connected and controller_id not in discovered_ids:
+            if (
+                isinstance(controller, JoystickController)
+                and controller.connected
+                and controller_id not in discovered_ids
+            ):
                 controller.connected = False
                 changed = True
                 self.controller_disconnected.emit(controller)
@@ -151,6 +131,10 @@ class ControllerManager(QObject):
             self.controllers_changed.emit()
 
     def set_keyboard_binding(self, action: ControllerAction, key_sequence: str):
+        if not isinstance(action, ControllerAction):
+            raise ValueError(f"Unknown keyboard action: {action!r}")
+        if not isinstance(key_sequence, str):
+            raise ValueError("Keyboard bindings must be strings")
         self._keyboard_bindings[action] = key_sequence
         self._save_config()
 
@@ -175,28 +159,14 @@ class ControllerManager(QObject):
         if not self._input_stopped:
             self._sdl_input.start()
 
-    def _create_controller(
-        self, controller_id: str, data: DiscoveredController
-    ) -> Controller:
-        controller_type = data.controller_type
-        if controller_type is ControllerType.KEYBOARD:
-            return KeyboardController(
-                controller_id,
-                data.name,
-                data.vendor_id,
-                data.product_id,
-                data.input_id,
-            )
-        profile = self._profile(controller_id)
+    def _create_controller(self, data: JoystickController) -> JoystickController:
         return JoystickController(
-            controller_id,
+            data.id,
             data.name,
             data.vendor_id,
             data.product_id,
-            profile.get("axis_mapping"),
-            set(profile.get("inverted_axes", [])),
-            data.available_axes,
-            data.input_id,
+            available_axes=data.available_axes,
+            input_id=data.input_id,
         )
 
     def _sync_joystick_input(self):
@@ -210,8 +180,8 @@ class ControllerManager(QObject):
         self._sdl_input.select_device(input_id)
 
     def _reuse_disconnected_ids(
-        self, devices: dict[str, DiscoveredController]
-    ) -> dict[str, DiscoveredController]:
+        self, devices: dict[str, Controller]
+    ) -> dict[str, Controller]:
         replacements = {}
         used_existing_ids = set()
         for controller_id, device in devices.items():
@@ -224,6 +194,7 @@ class ControllerManager(QObject):
                 controller
                 for controller in self._controllers.values()
                 if isinstance(controller, JoystickController)
+                and not controller.connected
                 and controller.id not in used_existing_ids
                 and self._same_identity(controller, device)
             ]
@@ -262,21 +233,14 @@ class ControllerManager(QObject):
 
         for incoming_id, existing_id in replacements.items():
             device = devices.pop(incoming_id)
-            devices[existing_id] = DiscoveredController(
-                existing_id,
-                device.controller_type,
-                device.name,
-                device.vendor_id,
-                device.product_id,
-                device.available_axes,
-                device.input_id,
-            )
+            device.id = existing_id
+            devices[existing_id] = device
         return devices
 
     @staticmethod
     def _same_identity(
-        existing: Controller | DiscoveredController,
-        discovered: DiscoveredController,
+        existing: Controller,
+        discovered: Controller,
     ) -> bool:
         return (
             existing.controller_type is discovered.controller_type
@@ -295,33 +259,35 @@ class ControllerManager(QObject):
 
     def _on_sdl_devices_changed(self, devices):
         try:
-            self._apply_discovered_devices(
-                {device.controller_id: device for device in devices}
-            )
+            devices_by_id = {device.id: device for device in devices}
+            if len(devices_by_id) != len(devices):
+                raise ValueError("SDL reported duplicate controller IDs")
+            self._apply_devices(devices_by_id)
         except Exception as error:
             logger.exception("Could not update the SDL controller registry")
             self.joystick_input_failed.emit(str(error))
 
     def _on_joystick_axes_changed(self, input_id: str, axes: dict):
-        selected = self._controllers.get(self._input_controller_id)
-        if (
-            isinstance(selected, JoystickController)
-            and selected.connected
-            and selected.input_id == input_id
-        ):
+        selected = self._selected_joystick(input_id)
+        if selected is not None:
             self.joystick_axes_changed.emit(selected.id, axes)
 
     def _on_joystick_buttons_changed(self, input_id: str, buttons: tuple[int, ...]):
-        selected = self._controllers.get(self._input_controller_id)
-        if (
-            isinstance(selected, JoystickController)
-            and selected.connected
-            and selected.input_id == input_id
-        ):
+        selected = self._selected_joystick(input_id)
+        if selected is not None:
             self.joystick_buttons_changed.emit(selected.id, buttons)
 
+    def _selected_joystick(self, input_id: str) -> JoystickController | None:
+        controller = self._controllers.get(self._input_controller_id)
+        if (
+            isinstance(controller, JoystickController)
+            and controller.connected
+            and controller.input_id == input_id
+        ):
+            return controller
+        return None
+
     def _load_config(self, config: dict):
-        self._loaded_config = config
         bindings = config.get("keyboard_bindings", {})
         for action in ControllerAction:
             value = bindings.get(action.value)
@@ -329,6 +295,10 @@ class ControllerManager(QObject):
                 self._keyboard_bindings[action] = value
 
         for controller_id, profile in config.get("controllers", {}).items():
+            if not controller_id:
+                raise ValueError("Controller profile IDs cannot be empty")
+            if controller_id == "system:keyboard":
+                raise ValueError("The controller profile uses a reserved ID")
             try:
                 controller_type = ControllerType(profile["type"])
             except (KeyError, ValueError) as error:
@@ -337,23 +307,34 @@ class ControllerManager(QObject):
                 ) from error
             if controller_type is ControllerType.KEYBOARD:
                 continue
-            data = {
-                "name": profile.get("name") or controller_id,
-                "vendor_id": profile.get("vendor_id"),
-                "product_id": profile.get("product_id"),
-            }
-            discovered = DiscoveredController(
+            name = profile.get("name") or controller_id
+            if not isinstance(name, str):
+                raise ValueError(
+                    f"Invalid controller name in profile {controller_id!r}"
+                )
+            vendor_id = profile.get("vendor_id")
+            product_id = profile.get("product_id")
+            if not self._is_usb_id(vendor_id) or not self._is_usb_id(product_id):
+                raise ValueError(
+                    f"Invalid USB IDs in profile {controller_id!r}"
+                )
+            controller = JoystickController(
                 controller_id,
-                controller_type,
-                data["name"],
-                data["vendor_id"],
-                data["product_id"],
+                name,
+                vendor_id,
+                product_id,
+                profile.get("axis_mapping"),
+                set(profile.get("inverted_axes", [])),
             )
-            controller = self._create_controller(controller_id, discovered)
             self._controllers[controller_id] = controller
 
-    def _profile(self, controller_id: str) -> dict:
-        return self._loaded_config.get("controllers", {}).get(controller_id, {})
+    @staticmethod
+    def _is_usb_id(value) -> bool:
+        return value is None or (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and 0 <= value <= 0xFFFF
+        )
 
     def _save_config(self):
         if self._configuration_load_failed:

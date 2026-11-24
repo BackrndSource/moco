@@ -1,11 +1,14 @@
 """Versioned JSON persistence for controller configuration."""
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
 
 from PyQt5.QtCore import QStandardPaths
+
+logger = logging.getLogger(__name__)
 
 
 class ControllerConfigStore:
@@ -29,6 +32,27 @@ class ControllerConfigStore:
                 data = json.load(config_file)
         except FileNotFoundError:
             return self._empty_config()
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
+            try:
+                self.path.unlink()
+            except OSError as delete_error:
+                raise OSError(
+                    f"Could not remove corrupt controller config {self.path}"
+                ) from delete_error
+            logger.warning(
+                "Removed corrupt controller configuration %s: %s",
+                self.path,
+                error,
+            )
+            fresh_config = self._empty_config()
+            try:
+                self.save(fresh_config)
+            except OSError:
+                logger.exception(
+                    "Could not create a fresh controller configuration at %s",
+                    self.path,
+                )
+            return fresh_config
 
         if not isinstance(data, dict):
             raise ValueError(f"Invalid controller config structure: {self.path}")
