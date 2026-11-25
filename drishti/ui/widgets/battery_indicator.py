@@ -87,7 +87,7 @@ class BatteryIndicator(QWidget):
         if self.compact:
             layout = QHBoxLayout(self)
             layout.setContentsMargins(6, 3, 6, 3)
-            layout.setSpacing(4)
+            layout.setSpacing(2)
         else:
             layout = QVBoxLayout(self)
             layout.setContentsMargins(8, 5, 8, 5)
@@ -100,7 +100,7 @@ class BatteryIndicator(QWidget):
 
         self.percent_label = QLabel("0%")
         self.percent_label.setStyleSheet(
-            "color: #F44336; font-size: 12px; font-weight: bold; background: transparent;"
+            "color: #F44336; font-size: 11px; font-weight: bold; background: transparent;"
             if self.compact
             else "color: #F44336; font-size: 18px; font-weight: bold; background: transparent;"
         )
@@ -130,7 +130,7 @@ class BatteryIndicator(QWidget):
 
         self.bar = BatteryBar()
         if self.compact:
-            self.bar.setFixedWidth(30)
+            self.bar.setFixedWidth(48)
             layout.insertWidget(1, self.bar)
             layout.setSizeConstraint(QLayout.SetFixedSize)
         else:
@@ -154,7 +154,7 @@ class BatteryIndicator(QWidget):
         else:
             color = "#F44336"
         self.percent_label.setStyleSheet(
-            f"color: {color}; font-size: {12 if self.compact else 18}px; "
+            f"color: {color}; font-size: {10 if self.compact else 18}px; "
             "font-weight: bold; background: transparent;"
         )
         self.voltage_label.setText(f"{voltage:.1f}V" if voltage is not None else "--V")

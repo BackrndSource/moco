@@ -106,6 +106,7 @@ class ManagedRobotCard(QFrame):
         self.connection_label = QLabel()
         self.connection_label.setAlignment(Qt.AlignCenter)
         self.connection_label.setMinimumWidth(86)
+        self.connection_label.setFixedHeight(18)
         header.addWidget(self.connection_label)
         header.addStretch(1)
         self.battery_unknown_label = QLabel("Batería: sin datos")
@@ -322,8 +323,7 @@ class ManagedRobotCard(QFrame):
         self.connection_label.setText(text)
         self.connection_label.setStyleSheet(
             f"background-color: {background}; color: {foreground}; "
-            "border-radius: 5px; padding: 2px 6px; font-size: 11px; "
-            "font-weight: 600;"
+            "border-radius: 5px; font-size: 10px; font-weight: 600;"
         )
 
 
