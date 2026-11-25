@@ -80,14 +80,17 @@ drishti/
 └── ui/
     ├── controllers/       # SDL2 input, mappings, and configuration storage
     ├── threads/
-    │   ├── telemetry_thread.py
+    │   ├── command_sender.py
+    │   ├── telemetry_processor.py
+    │   ├── telemetry_receiver.py
+    │   ├── robot_session.py
     │   └── discovery_thread.py
     ├── widgets/           # Robot view, controls, discovery, and mapping UI
     ├── main_window.py
     └── drishti_window.py
 ```
 
-`TelemetryThread` binds its UDP listener to the same port used for TCP before registering with SangamIO. Lidar point clouds are discarded before conversion to application data.
+Each `RobotSession` composes an independent TCP `CommandSender` with a UDP `TelemetryReceiver` and `TelemetryProcessor`. The receiver routes packets into a bounded queue; decoding and sensor conversion run separately from command delivery. Lidar point clouds are discarded before conversion to application data.
 
 ## Troubleshooting
 

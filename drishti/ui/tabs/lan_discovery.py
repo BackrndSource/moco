@@ -42,6 +42,7 @@ class LanDiscoveryTab(BaseTab):
         super().__init__(parent)
         self.port = port
         self.robot_manager = robot_manager
+        self._external_excluded_ips: set[str] = set()
         self._devices: dict[str, LanDeviceItem] = {}
         self.local_ip = ""
         self.discovery_thread = None
@@ -129,6 +130,12 @@ class LanDiscoveryTab(BaseTab):
             self.resume_automatic_scan()
         else:
             self.pause_automatic_scan()
+
+    def set_external_excluded_ips(self, ips):
+        """Exclude IPs with temporary sessions owned by another tab."""
+        self._external_excluded_ips = {
+            str(ipaddress.IPv4Address(ip)) for ip in ips if ip
+        }
 
     def pause_automatic_scan(self):
         self.auto_scan_timer.stop()
@@ -240,10 +247,17 @@ class LanDiscoveryTab(BaseTab):
             f"Buscando en {network} (TCP {self.port} y TCP 22)..."
         )
 
+        managed_ips = (
+            {robot.ip for robot in self.robot_manager.robots}
+            if self.robot_manager is not None
+            else set()
+        )
+        managed_ips.update(self._external_excluded_ips)
         self.discovery_thread = DiscoveryThread(
             network,
             self.local_ip,
             port=self.port,
+            excluded_ips=managed_ips,
             parent=self,
         )
         self.discovery_thread.scan_finished.connect(self._show_results)

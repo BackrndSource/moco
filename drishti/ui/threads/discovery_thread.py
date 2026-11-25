@@ -13,7 +13,32 @@ from PyQt5.QtCore import QThread, pyqtSignal
 logger = logging.getLogger(__name__)
 
 MAX_HOSTS = 1024
-MAX_CONCURRENCY = 128
+# Bound active connections while pacing host probes to avoid bursts on the LAN.
+MAX_CONCURRENCY = 256
+HOST_PROBE_INTERVAL_SECONDS = 0.0025
+
+
+class _HostProbePacer:
+    """Space out host probes while still allowing their connections to overlap."""
+
+    def __init__(self, interval: float):
+        self._interval = interval
+        self._lock = asyncio.Lock()
+        self._next_at = 0.0
+
+    async def wait_turn(self, interrupted) -> bool:
+        loop = asyncio.get_running_loop()
+        async with self._lock:
+            now = loop.time()
+            probe_at = max(now, self._next_at)
+            self._next_at = probe_at + self._interval
+
+        while not interrupted():
+            delay = probe_at - loop.time()
+            if delay <= 0:
+                return True
+            await asyncio.sleep(min(delay, 0.05))
+        return False
 
 
 def detect_local_network() -> Tuple[str, ipaddress.IPv4Network]:
@@ -49,9 +74,7 @@ def detect_local_network() -> Tuple[str, ipaddress.IPv4Network]:
         raise OSError(
             f"No se encontró la máscara de red para la interfaz IPv4 {local_ip}"
         )
-    logger.debug(
-        "Found subnet %s on interface %s", network, interface_name
-    )
+    logger.debug("Found subnet %s on interface %s", network, interface_name)
 
     if network.num_addresses > MAX_HOSTS:
         logger.debug(
@@ -78,12 +101,14 @@ class DiscoveryThread(QThread):
         port: int = 5555,
         timeout: float = 0.6,
         parent=None,
+        excluded_ips=(),
     ):
         super().__init__(parent)
         self.network = network
         self.local_ip = local_ip
         self.port = port
         self.timeout = timeout
+        self.excluded_ips = {str(ipaddress.IPv4Address(ip)) for ip in excluded_ips}
 
     def run(self):
         started_at = time.monotonic()
@@ -146,9 +171,14 @@ class DiscoveryThread(QThread):
                         )
 
     async def _check_host(
-        self, address: ipaddress.IPv4Address, semaphore: asyncio.Semaphore
+        self,
+        address: ipaddress.IPv4Address,
+        semaphore: asyncio.Semaphore,
+        pacer: _HostProbePacer,
     ) -> Optional[Tuple[str, bool, bool]]:
         if self.isInterruptionRequested():
+            return None
+        if not await pacer.wait_turn(self.isInterruptionRequested):
             return None
 
         sangamio_open, ssh_open = await asyncio.gather(
@@ -168,15 +198,18 @@ class DiscoveryThread(QThread):
 
     async def _scan(self) -> List[Tuple[str, bool, bool]]:
         hosts = [
-            address for address in self.network.hosts() if str(address) != self.local_ip
+            address
+            for address in self.network.hosts()
+            if str(address) != self.local_ip and str(address) not in self.excluded_ips
         ]
         if len(hosts) > MAX_HOSTS:
             raise ValueError(f"La red supera el límite de {MAX_HOSTS} direcciones")
 
         logger.debug("Scanning %d host(s) on %s", len(hosts), self.network)
         semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+        pacer = _HostProbePacer(HOST_PROBE_INTERVAL_SECONDS)
         found = await asyncio.gather(
-            *(self._check_host(address, semaphore) for address in hosts)
+            *(self._check_host(address, semaphore, pacer) for address in hosts)
         )
         return sorted(
             (result for result in found if result is not None),

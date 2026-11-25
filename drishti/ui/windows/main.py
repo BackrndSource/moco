@@ -91,6 +91,9 @@ class MainWindow(QMainWindow):
         self.lan_discovery_tab = LanDiscoveryTab(
             port=port, robot_manager=self.robot_manager
         )
+        self.test_tab.robot_connection_changed.connect(
+            self._on_test_robot_connection_changed
+        )
         self.miio_discovery_tab = MiioDiscoveryTab(
             port=port, robot_manager=self.robot_manager
         )
@@ -130,6 +133,10 @@ class MainWindow(QMainWindow):
     def _connect_to_robot(self, robot_ip: str, port: int):
         if self.test_tab.connect_to_robot(robot_ip, port):
             self.tabs.setCurrentWidget(self.test_tab)
+
+    def _on_test_robot_connection_changed(self, robot_ip):
+        excluded_ips = (robot_ip,) if robot_ip else ()
+        self.lan_discovery_tab.set_external_excluded_ips(excluded_ips)
 
     def _show_robots_tab(self):
         self.tabs.setCurrentWidget(self.main_tab)

@@ -57,13 +57,13 @@ class TelemetryReceiver(QThread):
 
                 with self._subscribers_lock:
                     session = self._subscribers.get(address[0])
-                    if session is not None:
-                        try:
-                            session.process_datagram(packet)
-                        except Exception:
-                            logger.exception(
-                                "Could not process telemetry from %s", address[0]
-                            )
+                if session is not None:
+                    try:
+                        session.enqueue_datagram(packet)
+                    except Exception:
+                        logger.exception(
+                            "Could not process telemetry from %s", address[0]
+                        )
         except OSError as error:
             if self._running:
                 logger.exception("Shared SangamIO UDP receiver failed")

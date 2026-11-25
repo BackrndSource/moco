@@ -8,7 +8,7 @@ from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
 
 from ui.controllers.models import ControllerAction
 from ui.threads.telemetry_receiver import TelemetryReceiver
-from ui.threads.telemetry_thread import TelemetryThread
+from ui.threads.robot_session import RobotSession
 from ui.widgets.motion_logic import MotionControlLogic
 from .models import Robot, RobotRuntimeState
 from .store import RobotStore
@@ -20,7 +20,7 @@ DEFAULT_CONTROLLER_IDS = ("system:keyboard",)
 
 @dataclass
 class _RobotRuntime:
-    telemetry: TelemetryThread
+    session: RobotSession
     motion: MotionControlLogic
     state: RobotRuntimeState
     controller_ids: set[str]
@@ -53,7 +53,7 @@ class RobotManager(QObject):
         self.log_raw_packets = bool(log_raw_packets)
         self._robots: dict[str, Robot] = {}
         self._runtime: dict[str, _RobotRuntime] = {}
-        self._session_ips: dict[TelemetryThread, str] = {}
+        self._session_ips: dict[RobotSession, str] = {}
         self._store = RobotStore()
         self.telemetry_receiver = TelemetryReceiver(port, self)
         self.telemetry_receiver.receiver_status_changed.connect(
@@ -106,25 +106,25 @@ class RobotManager(QObject):
         robot = Robot(ip)
         state = RobotRuntimeState()
         motion = MotionControlLogic(self)
-        telemetry = TelemetryThread(
+        session = RobotSession(
             ip,
             self.port,
             log_raw_packets=self.log_raw_packets,
-            udp_receiver=self.telemetry_receiver,
+            receiver=self.telemetry_receiver,
             parent=self,
         )
         runtime = _RobotRuntime(
-            telemetry=telemetry,
+            session=session,
             motion=motion,
             state=state,
             controller_ids=set(controller_ids),
         )
         self._robots[ip] = robot
         self._runtime[ip] = runtime
-        self._session_ips[telemetry] = ip
+        self._session_ips[session] = ip
 
-        telemetry.connection_status.connect(self._on_session_connection_status)
-        telemetry.sensor_data_received.connect(self._on_session_sensor_data)
+        session.connection_status.connect(self._on_session_connection_status)
+        session.sensor_data_received.connect(self._on_session_sensor_data)
         motion.velocity_changed.connect(
             lambda linear, angular, robot_ip=ip: self.send_command(
                 robot_ip,
@@ -168,7 +168,7 @@ class RobotManager(QObject):
             self._persist()
         if not self.telemetry_receiver.isRunning():
             self.telemetry_receiver.start()
-        telemetry.start()
+        session.start()
         return robot
 
     def remove(self, ip: str) -> bool:
@@ -224,22 +224,35 @@ class RobotManager(QObject):
     def _stop_runtime(self, runtime: _RobotRuntime, source: str):
         runtime.motion.set_action(ControllerAction.EMERGENCY_STOP, source, True)
         runtime.motion.set_action(ControllerAction.EMERGENCY_STOP, source, False)
-        runtime.telemetry.stop()
+        runtime.session.stop()
         runtime.motion.reset()
-        self._session_ips.pop(runtime.telemetry, None)
-        runtime.telemetry.deleteLater()
+        self._session_ips.pop(runtime.session, None)
+        runtime.session.deleteLater()
         runtime.motion.deleteLater()
 
     def send_command(self, ip: str, command: dict) -> bool:
         runtime = self._runtime.get(ip)
         if runtime is None:
             return False
-        return runtime.telemetry.send_command(command)
+        return runtime.session.send_command(command)
 
     def stop(self):
         """Stop all sessions and the shared sensor receiver on application exit."""
-        for runtime in tuple(self._runtime.values()):
-            self._stop_runtime(runtime, "manager:shutdown")
+        runtimes = tuple(self._runtime.values())
+        for runtime in runtimes:
+            runtime.motion.set_action(
+                ControllerAction.EMERGENCY_STOP, "manager:shutdown", True
+            )
+            runtime.motion.set_action(
+                ControllerAction.EMERGENCY_STOP, "manager:shutdown", False
+            )
+            runtime.session.request_stop()
+        for runtime in runtimes:
+            runtime.session.wait()
+            runtime.motion.reset()
+            self._session_ips.pop(runtime.session, None)
+            runtime.session.deleteLater()
+            runtime.motion.deleteLater()
         self._runtime.clear()
         self.telemetry_receiver.stop()
 

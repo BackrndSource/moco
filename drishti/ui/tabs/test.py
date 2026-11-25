@@ -14,16 +14,14 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
-    QWidget,
     QVBoxLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
 )
-from PyQt5.QtGui import QFont, QKeyEvent
+from PyQt5.QtGui import QKeyEvent
 import logging
 
-from ui.threads.telemetry_thread import TelemetryThread
+from ui.threads.robot_session import RobotSession
 from ui.robots import RobotManager
 from ui.controllers.manager import ControllerManager
 from ui.controllers.models import (
@@ -42,6 +40,7 @@ class TestTab(BaseTab):
     """Sensor and control view for a selected robot."""
 
     controller_selection_changed = pyqtSignal(str)
+    robot_connection_changed = pyqtSignal(object)
 
     def __init__(
         self,
@@ -62,7 +61,7 @@ class TestTab(BaseTab):
         self.robot_ip = None
         self.port = port
         self.log_raw_packets = log_raw_packets
-        self.telemetry_thread = None
+        self.robot_session = None
         self.lidar_enabled = False  # Lidar starts disabled
         self.side_brush_enabled = False
         self.main_brush_enabled = False
@@ -185,11 +184,12 @@ class TestTab(BaseTab):
         self._set_motion_output_handlers(True)
         self._using_manager_session = False
         self.robot_ip = None
-        self.telemetry_thread = None
+        self.robot_session = None
         self._set_motors_off()
         self._set_connection_controls(False)
         self.connection_status_label.setText("Sin robot seleccionado")
         self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
+        self.robot_connection_changed.emit(None)
         self.show_status("El robot fue quitado del manager")
 
     def show_status(self, message: str, _timeout: int | None = None):
@@ -225,19 +225,19 @@ class TestTab(BaseTab):
             self.show_status("Connecting to SangamIO...")
 
             # Create and start telemetry thread
-            self.telemetry_thread = TelemetryThread(
+            self.robot_session = RobotSession(
                 self.robot_ip,
                 self.port,
                 log_raw_packets=self.log_raw_packets,
-                udp_receiver=(
+                receiver=(
                     self.robot_manager.telemetry_receiver
                     if self.robot_manager is not None
                     else None
                 ),
             )
-            self.telemetry_thread.sensor_data_received.connect(self._on_sensor_data)
-            self.telemetry_thread.connection_status.connect(self._on_connection_status)
-            self.telemetry_thread.start()
+            self.robot_session.sensor_data_received.connect(self._on_sensor_data)
+            self.robot_session.connection_status.connect(self._on_connection_status)
+            self.robot_session.start()
 
         except Exception as e:
             logger.error(f"Failed to start telemetry: {e}")
@@ -258,7 +258,7 @@ class TestTab(BaseTab):
         """Reuse the manager's persistent session when this IP is registered."""
         if self.robot_ip is None or self.robot_manager is None:
             return
-        thread = self.telemetry_thread
+        thread = self.robot_session
         if thread is not None:
             self._trigger_emergency_stop()
             self._clear_controller_input_state(self.controller_id)
@@ -268,7 +268,7 @@ class TestTab(BaseTab):
             except (TypeError, RuntimeError):
                 pass
             thread.stop()
-            self.telemetry_thread = None
+            self.robot_session = None
         self._using_manager_session = True
         self.port = self.robot_manager.port
         self._set_motion_output_handlers(False)
@@ -294,6 +294,7 @@ class TestTab(BaseTab):
 
         self.stop_telemetry()
         self.robot_ip = robot_ip
+        self.robot_connection_changed.emit(robot_ip)
         managed_robot = (
             self.robot_manager.get(robot_ip) if self.robot_manager is not None else None
         )
@@ -343,7 +344,7 @@ class TestTab(BaseTab):
 
     def stop_telemetry(self):
         """Stop telemetry and clear the active robot selection."""
-        thread = self.telemetry_thread
+        thread = self.robot_session
         if self._using_manager_session and self.robot_ip is not None:
             motion = self.robot_manager.get_motion_logic(self.robot_ip)
             if motion is not None:
@@ -355,12 +356,13 @@ class TestTab(BaseTab):
             self._set_motion_output_handlers(True)
         elif thread is not None and self.robot_ip is not None:
             self._trigger_emergency_stop()
-        self.telemetry_thread = None
+        self.robot_session = None
         if thread is not None:
             thread.stop()
         self._using_manager_session = False
         self._set_motors_off()
         self.robot_ip = None
+        self.robot_connection_changed.emit(None)
         self._set_connection_controls(False)
         if hasattr(self, "connection_status_label"):
             self.connection_status_label.setText("Sin robot seleccionado")
@@ -742,8 +744,8 @@ class TestTab(BaseTab):
             else:
                 self.show_status("Command failed: not connected", 3000)
             return
-        if self.telemetry_thread:
-            if self.telemetry_thread.send_command(command):
+        if self.robot_session:
+            if self.robot_session.send_command(command):
                 logger.debug(f"Command sent: {command}")
             else:
                 self.show_status("Command failed: not connected", 3000)
