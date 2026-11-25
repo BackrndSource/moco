@@ -19,10 +19,10 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSpinBox,
     QScrollArea,
+    QGroupBox,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 
-from .collapsible_group import CollapsibleGroup
 from .compact_actuator import CompactActuatorRow
 from .motion_control import MotionControlWidget
 from .motion_logic import MotionControlLogic
@@ -238,7 +238,7 @@ class ControlPanel(QWidget):
         motion_logic: MotionControlLogic | None = None,
     ):
         super().__init__(parent)
-        self.setFixedWidth(250)
+        self.setFixedWidth(300)
         self.stop_repeat_interval_ms = stop_repeat_interval_ms
         self.motion_logic = motion_logic
         self._setup_ui()
@@ -261,13 +261,14 @@ class ControlPanel(QWidget):
         """)
 
         content = QWidget()
-        content.setFixedWidth(242)
+        content.setFixedWidth(292)
         layout = QVBoxLayout(content)
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(6)
 
         # === Motion Control (TOP) ===
-        self.motion_group = CollapsibleGroup("Motion Control")
+        self.motion_group = QGroupBox("Control de movimiento")
+        motion_layout = QVBoxLayout(self.motion_group)
         self.motion_control = MotionControlWidget(
             stop_repeat_interval_ms=self.stop_repeat_interval_ms,
             logic=self.motion_logic,
@@ -280,35 +281,39 @@ class ControlPanel(QWidget):
         )
         self.motion_control.motor_state_changed.connect(self.motor_state_changed.emit)
         self.motion_control.velocity_command.connect(self.velocity_command.emit)
-        self.motion_group.add_widget(self.motion_control)
+        motion_layout.addWidget(self.motion_control)
         layout.addWidget(self.motion_group)
 
         # === Cleaning Systems ===
-        self.cleaning_group = CollapsibleGroup("Cleaning Systems")
+        self.cleaning_group = QGroupBox("Sistemas de limpieza")
+        cleaning_layout = QVBoxLayout(self.cleaning_group)
         self.actuator_row = CompactActuatorRow()
         self.actuator_row.command_changed.connect(self._on_actuator_command)
-        self.cleaning_group.add_widget(self.actuator_row)
+        cleaning_layout.addWidget(self.actuator_row)
         layout.addWidget(self.cleaning_group)
 
         # === Sensors ===
-        self.sensors_group = CollapsibleGroup("Sensors")
+        self.sensors_group = QGroupBox("Sensores")
+        sensors_layout = QVBoxLayout(self.sensors_group)
         self.lidar_control = LidarControl()
         self.lidar_control.lidar_toggled.connect(self._on_lidar_toggled)
-        self.sensors_group.add_widget(self.lidar_control)
+        sensors_layout.addWidget(self.lidar_control)
         layout.addWidget(self.sensors_group)
 
         # === System ===
-        self.system_group = CollapsibleGroup("System")
+        self.system_group = QGroupBox("Sistema")
+        system_layout = QVBoxLayout(self.system_group)
         self.led_ctrl = LEDControl()
         self.led_ctrl.command_changed.connect(self._on_led_command)
-        self.system_group.add_widget(self.led_ctrl)
+        system_layout.addWidget(self.led_ctrl)
         layout.addWidget(self.system_group)
 
         # === Power Management ===
-        self.power_group = CollapsibleGroup("Power Management")
+        self.power_group = QGroupBox("Energía")
+        power_layout = QVBoxLayout(self.power_group)
         self.power_control = PowerControl()
         self.power_control.command_requested.connect(self._forward_command)
-        self.power_group.add_widget(self.power_control)
+        power_layout.addWidget(self.power_control)
         layout.addWidget(self.power_group)
 
         layout.addStretch()

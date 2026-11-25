@@ -1,4 +1,4 @@
-"""
+﻿"""
 Test window.
 
 Full-screen 3D wireframe robot visualization with real-time sensor data.
@@ -10,7 +10,7 @@ import ipaddress
 from PyQt5.QtCore import Qt, pyqtSlot, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
-    QMainWindow,
+    QGroupBox,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -18,7 +18,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QLabel,
-    QStatusBar,
     QLineEdit,
 )
 from PyQt5.QtGui import QFont, QKeyEvent
@@ -34,11 +33,12 @@ from ui.controllers.models import (
 )
 from ui.widgets.robot_3d_view import Robot3DView
 from ui.widgets.control_panel import ControlPanel
+from ui.tabs.base import BaseTab
 
 logger = logging.getLogger(__name__)
 
 
-class TestTab(QMainWindow):
+class TestTab(BaseTab):
     """Sensor and control view for a selected robot."""
 
     controller_selection_changed = pyqtSignal(str)
@@ -69,61 +69,13 @@ class TestTab(QMainWindow):
         self.vacuum_enabled = False
 
         # Initialize UI
-        self.setGeometry(100, 100, 800, 800)
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #1a1a1a;
-                color: #e6e8e8;
-            }
-            QLabel {
-                color: #e6e8e8;
-            }
-            QComboBox#robotSelector, QSpinBox#portSelector {
-                background-color: #252a2b;
-                color: #f0f3f3;
-                border: 1px solid #596364;
-                border-radius: 5px;
-                padding: 5px 8px;
-                min-height: 22px;
-            }
-            QComboBox#robotSelector QLineEdit {
-                background-color: transparent;
-                color: #f0f3f3;
-                border: none;
-                selection-background-color: #329586;
-            }
-            QComboBox#robotSelector QAbstractItemView {
-                background-color: #252a2b;
-                color: #f0f3f3;
-                selection-background-color: #329586;
-                selection-color: #ffffff;
-            }
-            QComboBox#robotSelector:disabled, QSpinBox#portSelector:disabled {
-                background-color: #202425;
-                color: #aeb8b8;
-                border-color: #41494a;
-            }
-            QPushButton#testConnectionButton {
-                background-color: #24483d;
-                color: #f0f3f3;
-                border: 1px solid #398372;
-                border-radius: 5px;
-                padding: 6px 14px;
-            }
-            QPushButton#testConnectionButton:hover {
-                background-color: #2d5a4c;
-            }
-        """)
+        main_layout = self.content_layout
 
-        # Create central widget and main layout
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
+        connection_group = QGroupBox("Conexión del robot")
+        connection_group_layout = QVBoxLayout(connection_group)
 
         connection_layout = QHBoxLayout()
-        connection_layout.setContentsMargins(15, 8, 15, 8)
-        connection_layout.addWidget(QLabel("Robot IP:"))
+        connection_layout.addWidget(QLabel("Robot IPv4:"))
         self.robot_selector = QComboBox()
         self.robot_selector.setObjectName("robotSelector")
         self.robot_selector.setEditable(True)
@@ -144,10 +96,11 @@ class TestTab(QMainWindow):
         self.connect_button.setObjectName("testConnectionButton")
         self.connect_button.clicked.connect(self._connect_selected_robot)
         connection_layout.addWidget(self.connect_button)
-        main_layout.addLayout(connection_layout)
+        connection_group_layout.addLayout(connection_layout)
 
+        controller_group = QGroupBox("Conexión del controlador")
+        controller_group_layout = QHBoxLayout(controller_group)
         controller_layout = QHBoxLayout()
-        controller_layout.setContentsMargins(15, 0, 15, 8)
         controller_layout.addWidget(QLabel("Controlador:"))
         self.controller_selector = QComboBox()
         self.controller_selector.setObjectName("robotSelector")
@@ -156,7 +109,12 @@ class TestTab(QMainWindow):
             self._on_controller_selection_changed
         )
         controller_layout.addWidget(self.controller_selector, 1)
-        main_layout.addLayout(controller_layout)
+        controller_group_layout.addLayout(controller_layout)
+        selection_row = QHBoxLayout()
+        selection_row.setSpacing(10)
+        selection_row.addWidget(connection_group, 2)
+        selection_row.addWidget(controller_group, 1)
+        main_layout.addLayout(selection_row)
         if self.robot_manager is not None:
             self.robot_manager.robots_changed.connect(self._refresh_robot_choices)
             self.robot_manager.robots_changed.connect(
@@ -182,35 +140,33 @@ class TestTab(QMainWindow):
         )
 
         # Content area: robot view (left) + control panel (right)
-        content_layout = QHBoxLayout()
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.setSpacing(0)
+        control_content_layout = QHBoxLayout()
+        control_content_layout.setContentsMargins(0, 0, 0, 0)
+        control_content_layout.setSpacing(10)
 
         # 3D robot view
         self.robot_3d_view = Robot3DView()
-        content_layout.addWidget(self.robot_3d_view, 1)  # Stretch factor 1 (expands)
+        control_content_layout.addWidget(self.robot_3d_view, 1)
 
         # Control panel (right side, fixed width) - dark theme
         self.control_panel = ControlPanel()
         self._test_motion_logic = self.control_panel.motion_control.logic
         self._using_manager_session = False
         self._motion_output_handlers_connected = False
-        self.control_panel.setStyleSheet("background-color: #2d2d2d;")
         self.control_panel.command_requested.connect(self._on_panel_command)
         self._set_motion_output_handlers(True)
         self._sync_mouse_joystick_mode()
-        content_layout.addWidget(self.control_panel, 0)  # Stretch factor 0 (fixed)
+        control_content_layout.addWidget(self.control_panel)
 
-        main_layout.addLayout(content_layout, 1)
+        view_group = QGroupBox("Visualización y control")
+        view_layout = QVBoxLayout(view_group)
+        view_layout.addLayout(control_content_layout)
+        main_layout.addWidget(view_group, 1)
 
         # Status bar
-        self.status_bar = QStatusBar()
-        self.status_bar.setStyleSheet("background-color: #252525; color: #aaa;")
-        self.setStatusBar(self.status_bar)
-        self.connection_status_label = QLabel("Sin robot seleccionado")
-        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
-        self.status_bar.addPermanentWidget(self.connection_status_label)
-
+        self.connection_status_label = self.status_label
+        self.connection_status_label.setText("Sin robot seleccionado")
+        self.connection_status_label.setStyleSheet("color: #aeb8b8; font-weight: bold;")
         self.setFocusPolicy(Qt.StrongFocus)
         if self.robot_manager is not None:
             self.robot_manager.robot_removed.connect(self._on_managed_robot_removed)
@@ -234,7 +190,11 @@ class TestTab(QMainWindow):
         self._set_connection_controls(False)
         self.connection_status_label.setText("Sin robot seleccionado")
         self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
-        self.status_bar.showMessage("El robot fue quitado del manager")
+        self.show_status("El robot fue quitado del manager")
+
+    def show_status(self, message: str, _timeout: int | None = None):
+        """Display a status message in the shared tab footer."""
+        self.status_label.setText(message)
 
     def _set_motion_output_handlers(self, enabled: bool):
         if enabled == self._motion_output_handlers_connected:
@@ -262,7 +222,7 @@ class TestTab(QMainWindow):
         if not self.robot_ip:
             return
         try:
-            self.status_bar.showMessage("Connecting to SangamIO...")
+            self.show_status("Connecting to SangamIO...")
 
             # Create and start telemetry thread
             self.telemetry_thread = TelemetryThread(
@@ -283,7 +243,7 @@ class TestTab(QMainWindow):
             logger.error(f"Failed to start telemetry: {e}")
             self.connection_status_label.setText("Connection Failed")
             self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
-            self.status_bar.showMessage(f"Error: {e}")
+            self.show_status(f"Error: {e}")
 
     def _on_managed_robot_registry_changed(self, _robots):
         if (
@@ -408,7 +368,7 @@ class TestTab(QMainWindow):
                 "color: #666; font-weight: bold;"
             )
         if hasattr(self, "status_bar"):
-            self.status_bar.showMessage("Sin robot seleccionado")
+            self.show_status("Sin robot seleccionado")
 
     @pyqtSlot(dict)
     def _on_sensor_data(self, data: dict):
@@ -438,11 +398,11 @@ class TestTab(QMainWindow):
                 "color: #e2c56e; font-weight: bold;"
             )
         else:
-            self.connection_status_label.setText("Disconnected · retrying")
+            self.connection_status_label.setText("Desconectado · reintentando")
             self.connection_status_label.setStyleSheet(
                 "color: #e59b9b; font-weight: bold;"
             )
-        self.status_bar.showMessage(state.message, 3000)
+        self.show_status(state.message, 3000)
 
     def _update_sensor_view(self, data: dict):
 
@@ -452,7 +412,7 @@ class TestTab(QMainWindow):
         # Update status bar with timestamp
         timestamp = data.get("_timestamp_us", 0)
         group = data.get("_group_id", "unknown")
-        self.status_bar.showMessage(f"{group} @ {timestamp}", 500)
+        self.show_status(f"{group} @ {timestamp}", 500)
 
     @pyqtSlot(dict)
     def _on_panel_command(self, command: dict):
@@ -510,7 +470,7 @@ class TestTab(QMainWindow):
             self.connection_status_label.setText("Disconnected")
             self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
 
-        self.status_bar.showMessage(message, 3000)
+        self.show_status(message, 3000)
         logger.info(message)
 
     @staticmethod
@@ -698,9 +658,7 @@ class TestTab(QMainWindow):
         self.control_panel.set_lidar_enabled(enabled)
         self.robot_3d_view.set_lidar_enabled(enabled)
         self._send_component_state("lidar", enabled)
-        self.status_bar.showMessage(
-            f"Lidar {'ENABLED' if enabled else 'DISABLED'}", 2000
-        )
+        self.show_status(f"Lidar {'ENABLED' if enabled else 'DISABLED'}", 2000)
 
     def _set_actuator_speed(self, component_id: str, speed: int):
         actuator_state = {
@@ -717,7 +675,7 @@ class TestTab(QMainWindow):
         self.control_panel.set_actuator_state(actuator, enabled, speed)
         self.robot_3d_view.update_actuator(actuator, speed)
         self._send_actuator_state(component_id, speed)
-        self.status_bar.showMessage(f"{component_id}: {speed}%", 2000)
+        self.show_status(f"{component_id}: {speed}%", 2000)
 
     def _send_actuator_state(self, component_id: str, speed: int):
         action = (
@@ -782,22 +740,22 @@ class TestTab(QMainWindow):
             if self.robot_manager.send_command(self.robot_ip, command):
                 logger.debug("Command sent: %s", command)
             else:
-                self.status_bar.showMessage("Command failed: not connected", 3000)
+                self.show_status("Command failed: not connected", 3000)
             return
         if self.telemetry_thread:
             if self.telemetry_thread.send_command(command):
                 logger.debug(f"Command sent: {command}")
             else:
-                self.status_bar.showMessage("Command failed: not connected", 3000)
+                self.show_status("Command failed: not connected", 3000)
         else:
-            self.status_bar.showMessage("Command failed: no connection", 3000)
+            self.show_status("Command failed: no connection", 3000)
 
     def _trigger_emergency_stop(self):
         """Send the robot's emergency reset command for this motion panel."""
         self._send_command(
             {"type": "ComponentControl", "id": "drive", "action": {"type": "Reset"}}
         )
-        self.status_bar.showMessage("E-STOP", 2000)
+        self.show_status("E-STOP", 2000)
 
     def _set_motors_off(self):
         """Reset panel state after disconnecting its robot."""
