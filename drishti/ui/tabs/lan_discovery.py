@@ -85,7 +85,7 @@ class LanDiscoveryTab(QWidget):
         self.network_input.setPlaceholderText("Detectar automáticamente")
         self.network_input.setReadOnly(True)
         controls_layout.addWidget(self.network_input, 1)
-        self.scan_button = QPushButton("Escanear")
+        self.scan_button = QPushButton("Escanear red")
         self.scan_button.clicked.connect(self._start_scan)
         controls_layout.addWidget(self.scan_button)
         self.auto_scan_checkbox = QCheckBox("Auto:")

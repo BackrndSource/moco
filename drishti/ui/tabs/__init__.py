@@ -1,1 +1,1 @@
-"""Full-page views hosted by the Drishti tab bar."""
+"""Full-page views hosted by the app tab bar."""

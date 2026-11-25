@@ -1,1 +1,1 @@
-"""Shared persistence helpers for Drishti configuration stores."""
+"""Shared persistence helpers for app configuration stores."""

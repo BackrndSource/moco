@@ -63,9 +63,11 @@ class JoystickControl:
             return cls(
                 JoystickControlKind(value["kind"]),
                 value["index"],
-                JoystickHatDirection(value["direction"])
-                if value.get("direction") is not None
-                else None,
+                (
+                    JoystickHatDirection(value["direction"])
+                    if value.get("direction") is not None
+                    else None
+                ),
             )
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError("Invalid joystick control binding") from error
@@ -123,7 +125,7 @@ class Controller:
 
 
 class KeyboardController(Controller):
-    """Shared Qt keyboard input while Drishti is focused."""
+    """Shared Qt keyboard input while app is focused."""
 
     controller_type = ControllerType.KEYBOARD
 
@@ -165,11 +167,13 @@ class JoystickController(Controller):
         inverted_axes: set[str] | None = None,
         available_axes: tuple[str, ...] = (),
         input_id: str | None = None,
-        action_bindings: dict[
-            "ControllerAction",
-            tuple[JoystickControl, ...] | list[JoystickControl] | JoystickControl,
-        ]
-        | None = None,
+        action_bindings: (
+            dict[
+                "ControllerAction",
+                tuple[JoystickControl, ...] | list[JoystickControl] | JoystickControl,
+            ]
+            | None
+        ) = None,
     ):
         super().__init__(controller_id, name, vendor_id, product_id, input_id)
         allowed_axes = self._allowed_axes()
@@ -226,8 +230,7 @@ class JoystickController(Controller):
             else:
                 raise ValueError("Joystick action bindings must be control lists")
             if not action_controls or any(
-                not isinstance(control, JoystickControl)
-                for control in action_controls
+                not isinstance(control, JoystickControl) for control in action_controls
             ):
                 raise ValueError("Joystick action bindings contain invalid controls")
             if len(set(action_controls)) != len(action_controls):
@@ -237,9 +240,7 @@ class JoystickController(Controller):
             self.action_bindings[action] = action_controls
             assigned_controls.update(action_controls)
 
-    def set_mapping(
-        self, axis_mapping: dict[str, str | None], inverted_axes: set[str]
-    ):
+    def set_mapping(self, axis_mapping: dict[str, str | None], inverted_axes: set[str]):
         updated = JoystickController(
             self.id,
             self.name,
@@ -287,20 +288,14 @@ class JoystickController(Controller):
         if available_axes:
             for action, axis in self.axis_mapping.items():
                 if axis in self.LEGACY_AXIS_INDEXES:
-                    migrated_axis = self._migrate_legacy_axis(
-                        axis, self.available_axes
-                    )
+                    migrated_axis = self._migrate_legacy_axis(axis, self.available_axes)
                     if migrated_axis is not None:
                         self.axis_mapping[action] = migrated_axis
                         changed = True
             defaults = {
-                "forward": self.available_axes[
-                    min(1, len(self.available_axes) - 1)
-                ],
+                "forward": self.available_axes[min(1, len(self.available_axes) - 1)],
                 "turn": self.available_axes[0],
-                "speed": self.available_axes[
-                    min(2, len(self.available_axes) - 1)
-                ],
+                "speed": self.available_axes[min(2, len(self.available_axes) - 1)],
             }
             for action, default_axis in defaults.items():
                 if (

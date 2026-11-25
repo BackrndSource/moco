@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drishti UI for CRL-200S sensor visualization and controls."""
+"""UI application for CRL-200S motion control."""
 
 import sys
 import argparse
@@ -15,22 +15,20 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def run_sensor_mode(args):
-    """Run Drishti with discovery and on-demand robot testing."""
-    from ui.windows.main import DrishtiWindow
+def run(args):
+    """Run application."""
+    from ui.windows.main import MainWindow
 
-    logger.info("Drishti - Sensor Mode")
-    logger.info("Starting Drishti robot discovery")
     if args.log_raw_packets:
         logger.info("Raw packet logging ENABLED")
 
     app = QApplication(sys.argv)
     app.setOrganizationName("BackrndSource")
-    app.setApplicationName("Drishti")
+    app.setApplicationName("CRL-200S Robot Motion Control")
     app.setStyle("Fusion")
 
     try:
-        window = DrishtiWindow(
+        window = MainWindow(
             port=args.port,
             log_raw_packets=args.log_raw_packets,
         )
@@ -48,9 +46,7 @@ def run_sensor_mode(args):
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(
-        description="Drishti - CRL-200S Robot Visualization"
-    )
+    parser = argparse.ArgumentParser(description="CRL-200S Robot Motion Control")
     parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable verbose logging"
     )
@@ -67,7 +63,7 @@ def main():
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
-    run_sensor_mode(args)
+    run(args)
 
 
 if __name__ == "__main__":

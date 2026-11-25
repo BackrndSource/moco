@@ -1,5 +1,5 @@
 """
-Main window for Drishti robot visualization application.
+Test window.
 
 Full-screen 3D wireframe robot visualization with real-time sensor data.
 Connects to SangamIO for telemetry and controls.
@@ -69,7 +69,6 @@ class TestTab(QMainWindow):
         self.vacuum_enabled = False
 
         # Initialize UI
-        self.setWindowTitle("Drishti Test")
         self.setGeometry(100, 100, 800, 800)
         self.setStyleSheet("""
             QMainWindow {
@@ -121,10 +120,6 @@ class TestTab(QMainWindow):
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(0, 0, 0, 0)
-
-        # Title bar
-        title_bar = self._create_title_bar()
-        main_layout.addWidget(title_bar)
 
         connection_layout = QHBoxLayout()
         connection_layout.setContentsMargins(15, 8, 15, 8)
@@ -218,9 +213,7 @@ class TestTab(QMainWindow):
 
         self.setFocusPolicy(Qt.StrongFocus)
         if self.robot_manager is not None:
-            self.robot_manager.robot_removed.connect(
-                self._on_managed_robot_removed
-            )
+            self.robot_manager.robot_removed.connect(self._on_managed_robot_removed)
             self.robot_manager.robot_state_changed.connect(
                 self._on_managed_robot_state_changed
             )
@@ -240,9 +233,7 @@ class TestTab(QMainWindow):
         self._set_motors_off()
         self._set_connection_controls(False)
         self.connection_status_label.setText("Sin robot seleccionado")
-        self.connection_status_label.setStyleSheet(
-            "color: #666; font-weight: bold;"
-        )
+        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
         self.status_bar.showMessage("El robot fue quitado del manager")
 
     def _set_motion_output_handlers(self, enabled: bool):
@@ -265,21 +256,6 @@ class TestTab(QMainWindow):
             else:
                 signal.disconnect(slot)
         self._motion_output_handlers_connected = enabled
-
-    def _create_title_bar(self):
-        """Create application title bar."""
-        title_widget = QWidget()
-        title_widget.setStyleSheet("background-color: #2d2d2d; padding: 8px;")
-        title_widget.setFixedHeight(50)
-        layout = QVBoxLayout(title_widget)
-        layout.setContentsMargins(15, 5, 15, 5)
-
-        title_label = QLabel("Drishti Sensor - CRL-200S")
-        title_label.setFont(QFont("Arial", 14, QFont.Bold))
-        title_label.setStyleSheet("color: white;")
-        layout.addWidget(title_label)
-
-        return title_widget
 
     def _start_telemetry(self):
         """Start telemetry thread to receive sensor data."""
@@ -359,9 +335,7 @@ class TestTab(QMainWindow):
         self.stop_telemetry()
         self.robot_ip = robot_ip
         managed_robot = (
-            self.robot_manager.get(robot_ip)
-            if self.robot_manager is not None
-            else None
+            self.robot_manager.get(robot_ip) if self.robot_manager is not None else None
         )
         self._using_manager_session = managed_robot is not None
         if self._using_manager_session:
@@ -372,7 +346,6 @@ class TestTab(QMainWindow):
             self._set_motion_output_handlers(True)
         self.robot_selector.setCurrentText(robot_ip)
         self.port_selector.setValue(self.port)
-        self.setWindowTitle(f"Drishti Sensor - CRL-200S ({robot_ip})")
         if self._using_manager_session:
             self._on_managed_robot_state_changed(
                 robot_ip, self.robot_manager.get_state(robot_ip)
@@ -429,7 +402,6 @@ class TestTab(QMainWindow):
         self._set_motors_off()
         self.robot_ip = None
         self._set_connection_controls(False)
-        self.setWindowTitle("Drishti Test")
         if hasattr(self, "connection_status_label"):
             self.connection_status_label.setText("Sin robot seleccionado")
             self.connection_status_label.setStyleSheet(
@@ -680,9 +652,7 @@ class TestTab(QMainWindow):
     def _perform_controller_action(
         self, action: ControllerAction, pressed: bool, source: str
     ):
-        if self.control_panel.motion_control.set_input_action(
-            action, source, pressed
-        ):
+        if self.control_panel.motion_control.set_input_action(action, source, pressed):
             return
         if not pressed:
             return
@@ -764,6 +734,7 @@ class TestTab(QMainWindow):
 
     def _update_joystick_velocity(self, controller: JoystickController):
         """Update the joystick's configured speed input, even while motors are off."""
+
         def mapped_value(action_name: str) -> float:
             axis = controller.axis_mapping.get(action_name)
             if axis is None:
@@ -798,9 +769,7 @@ class TestTab(QMainWindow):
             },
         }
         self._send_command(command)
-        logger.debug(
-            f"Velocity: linear={linear:.2f}, angular={angular:.2f}"
-        )
+        logger.debug(f"Velocity: linear={linear:.2f}, angular={angular:.2f}")
 
     def _send_command(self, command: dict):
         """Send a command to the robot via existing telemetry connection."""

@@ -53,7 +53,7 @@ class MiioDiscoveryTab(QWidget):
         content_layout.setContentsMargins(22, 18, 22, 10)
         content_layout.setSpacing(10)
 
-        settings_group = QGroupBox("Descubrimiento Miio")
+        settings_group = QGroupBox("Broadcast Miio")
         settings_layout = QVBoxLayout(settings_group)
         settings_layout.setSpacing(10)
         controls_layout = QHBoxLayout()

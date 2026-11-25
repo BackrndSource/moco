@@ -1,6 +1,3 @@
-# Drishti - Real-time Robot Status Visualization System
-# Python dependencies
-
 # Protocol Buffers for wire format
 protobuf>=4.0
 

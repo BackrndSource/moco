@@ -21,7 +21,7 @@ from ui.tabs.lan_discovery import LanDiscoveryTab
 from ui.tabs.miio_discovery import MiioDiscoveryTab
 
 
-class DrishtiWindow(QMainWindow):
+class MainWindow(QMainWindow):
     """Application shell that owns tabs and coordinates shared managers."""
 
     def __init__(
@@ -30,7 +30,7 @@ class DrishtiWindow(QMainWindow):
         log_raw_packets: bool,
     ):
         super().__init__()
-        self.setWindowTitle("Drishti - Robots")
+        self.setWindowTitle("CRL-200S Robot Motion Control")
         self.resize(1100, 800)
         self.setStyleSheet("QMainWindow { background-color: #181a1b; }")
         self.robot_manager = RobotManager(
@@ -98,9 +98,9 @@ class DrishtiWindow(QMainWindow):
         )
 
         self.tabs.addTab(self.main_tab, "Robots")
-        self.tabs.addTab(self.lan_discovery_tab, "Descubrir LAN")
-        self.tabs.addTab(self.miio_discovery_tab, "Descubrir Miio")
-        self.tabs.addTab(self.controller_settings_tab, "Controles")
+        self.tabs.addTab(self.miio_discovery_tab, "Buscar robots (miio)")
+        self.tabs.addTab(self.lan_discovery_tab, "Buscar robots (LAN)")
+        self.tabs.addTab(self.controller_settings_tab, "Controladores")
         self.tabs.addTab(self.test_tab, "Test")
         self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
@@ -212,4 +212,4 @@ class DrishtiWindow(QMainWindow):
 
 
 # Keep the established import name available for callers outside the app entrypoint.
-MainWindow = DrishtiWindow
+MainWindow = MainWindow

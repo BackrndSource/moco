@@ -1,4 +1,4 @@
-"""Widgets for Drishti UI."""
+"""Widgets for App UI."""
 
 from .robot_3d_view import Robot3DView
 from .control_panel import ControlPanel
@@ -22,22 +22,22 @@ from .lan_device_cards import (
 )
 
 __all__ = [
-    'Robot3DView',
-    'ControlPanel',
-    'ValueSlider',
-    'NormalizedValueSlider',
-    'VelocityJoystick',
-    'BatteryIndicator',
-    'BatteryBar',
-    'DirectionalPad',
-    'MotionControlWidget',
-    'MotionControlLogic',
-    'AbstractCardList',
-    'CardSelectionMode',
-    'ControllerCard',
-    'ControllerCardItem',
-    'ControllerCardList',
-    'LanDeviceCard',
-    'LanDeviceCardList',
-    'LanDeviceItem',
+    "Robot3DView",
+    "ControlPanel",
+    "ValueSlider",
+    "NormalizedValueSlider",
+    "VelocityJoystick",
+    "BatteryIndicator",
+    "BatteryBar",
+    "DirectionalPad",
+    "MotionControlWidget",
+    "MotionControlLogic",
+    "AbstractCardList",
+    "CardSelectionMode",
+    "ControllerCard",
+    "ControllerCardItem",
+    "ControllerCardList",
+    "LanDeviceCard",
+    "LanDeviceCardList",
+    "LanDeviceItem",
 ]

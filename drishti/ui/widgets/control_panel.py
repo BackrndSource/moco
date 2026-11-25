@@ -1,5 +1,5 @@
 """
-Control panel widget for Drishti robot visualization.
+Control panel widget.
 
 Provides UI controls organized in collapsible groups:
 - Motion Control (drive, e-stop)

@@ -42,7 +42,7 @@ class SDLInput(QObject):
         try:
             import sdl2 as sdl
 
-            # Drishti already receives focused keyboard events through Qt.
+            # App already receives focused keyboard events through Qt.
             # SDL is only responsible for joystick discovery and input, so
             # keep its video subsystem out of the process.
             if sdl.SDL_Init(sdl.SDL_INIT_JOYSTICK) < 0:
@@ -128,11 +128,7 @@ class SDLInput(QObject):
             vendor_id = sdl.SDL_JoystickGetDeviceVendor(device_index) or None
             product_id = sdl.SDL_JoystickGetDeviceProduct(device_index) or None
             get_path = getattr(sdl, "SDL_JoystickPathForIndex", None)
-            path = (
-                self._decode(get_path(device_index))
-                if get_path is not None
-                else ""
-            )
+            path = self._decode(get_path(device_index)) if get_path is not None else ""
             stable_identity = path or f"instance-{joystick_id}"
             devices.append(
                 JoystickController(
@@ -202,8 +198,7 @@ class SDLInput(QObject):
             self._joysticks[selected_id] = {
                 "joystick": joystick,
                 "axes": tuple(
-                    f"axis_{index}"
-                    for index in range(min(axis_count, self.MAX_AXES))
+                    f"axis_{index}" for index in range(min(axis_count, self.MAX_AXES))
                 ),
                 "button_count": max(0, sdl.SDL_JoystickNumButtons(joystick)),
                 "hat_count": max(0, sdl.SDL_JoystickNumHats(joystick)),
@@ -219,9 +214,7 @@ class SDLInput(QObject):
         for device_id, state in self._joysticks.items():
             joystick = state["joystick"]
             axes = {
-                axis: self._normalize_axis(
-                    sdl.SDL_JoystickGetAxis(joystick, index)
-                )
+                axis: self._normalize_axis(sdl.SDL_JoystickGetAxis(joystick, index))
                 for index, axis in enumerate(state["axes"])
             }
             controls = [
