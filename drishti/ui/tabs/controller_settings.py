@@ -41,6 +41,7 @@ from ui.widgets.controller_cards import (
     ControllerCardList,
 )
 from ui.widgets.status_bar import StatusBar
+from ui.tabs.base import BaseTab
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.velocity_joystick import VelocityJoystick
 
@@ -161,7 +162,7 @@ class ActionBindingCaptureEdit(QLineEdit):
         event.accept()
 
 
-class ControllerSettingsTab(QWidget):
+class ControllerSettingsTab(BaseTab):
     """Display the shared controller registry and edit its input mappings."""
 
     preview_controller_changed = pyqtSignal(str)
@@ -197,16 +198,7 @@ class ControllerSettingsTab(QWidget):
             self._show_configuration_error(self.controller_manager.configuration_error)
 
     def _setup_ui(self):
-        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        content_widget = QWidget()
-        content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(22, 18, 22, 10)
-        content_layout.setSpacing(10)
+        content_layout = self.content_layout
 
         content = QHBoxLayout()
         content.setSpacing(10)
@@ -266,13 +258,6 @@ class ControllerSettingsTab(QWidget):
         details_group_layout.addWidget(details_scroll)
         content.addWidget(details_group, 2)
         content_layout.addLayout(content, 1)
-        root.addWidget(content_widget, 1)
-
-        self.status_bar = StatusBar()
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
-        self.status_bar.content_layout.addWidget(self.status_label, 1)
-        root.addWidget(self.status_bar)
 
     def _create_action_group(self) -> QGroupBox:
         group = QGroupBox("Asignación de acciones")

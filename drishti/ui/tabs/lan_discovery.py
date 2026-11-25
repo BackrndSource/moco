@@ -27,9 +27,10 @@ from ui.robots import Robot, RobotManager
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
+from ui.tabs.base import BaseTab
 
 
-class LanDiscoveryTab(QWidget):
+class LanDiscoveryTab(BaseTab):
     """Scan the current private subnet and select a robot for the Test tab."""
 
     device_selected = pyqtSignal(str, int)
@@ -51,16 +52,7 @@ class LanDiscoveryTab(QWidget):
         self.countdown_timer = QTimer(self)
         self.countdown_timer.timeout.connect(self._update_scan_countdown)
 
-        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(22, 18, 22, 10)
-        content_layout.setSpacing(10)
+        content_layout = self.content_layout
 
         # title = QLabel("Descubrimiento de robots")
         # title.setStyleSheet("font-size: 22px; font-weight: bold;")
@@ -105,7 +97,7 @@ class LanDiscoveryTab(QWidget):
         results_group = QGroupBox("Dispositivos encontrados")
         results_layout = QVBoxLayout(results_group)
         results_layout.setSpacing(10)
-        self.status_label = QLabel("Preparando detección de red...")
+        self.status_label.setText("Preparando detección de red...")
 
         self.results_cards = LanDeviceCardList(self.port)
         self.results_cards.selection_changed.connect(self._update_selection_state)
@@ -127,15 +119,10 @@ class LanDiscoveryTab(QWidget):
         footer.addWidget(self.add_to_manager_button)
         results_layout.addLayout(footer)
         content_layout.addWidget(results_group, 1)
-        layout.addWidget(content, 1)
-
-        status_bar = StatusBar()
-        status_layout = status_bar.content_layout
+        status_layout = self.status_bar.content_layout
         self.scan_countdown_label = QLabel("Próximo escaneo: desactivado")
-        status_layout.addWidget(self.network_info_label)
-        status_layout.addWidget(self.scan_countdown_label)
-        status_layout.addWidget(self.status_label, 1)
-        layout.addWidget(status_bar)
+        status_layout.insertWidget(0, self.network_info_label)
+        status_layout.insertWidget(1, self.scan_countdown_label)
 
     def _set_automatic_scan(self, enabled: bool):
         if enabled:

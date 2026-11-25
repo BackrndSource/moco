@@ -4,20 +4,15 @@ import ipaddress
 
 from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtGui import QKeyEvent
-from PyQt5.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QVBoxLayout,
-    QWidget,
-)
+from PyQt5.QtWidgets import QGroupBox, QLabel, QVBoxLayout
 
 from ui.controllers.models import ControllerAction, JoystickController
 from ui.robots import RobotManager
 from ui.widgets.managed_robot_cards import ManagedRobotCardList
-from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+from ui.tabs.base import BaseTab
 
 
-class RobotsTab(QWidget):
+class RobotsTab(BaseTab):
     """Show managed robots and route selected controllers to their cards."""
 
     joystick_inputs_changed = pyqtSignal(object)
@@ -35,24 +30,13 @@ class RobotsTab(QWidget):
         self._keyboard_action_counts: dict[ControllerAction, int] = {}
         self._active_controller_actions: dict[str, set[ControllerAction]] = {}
         self._latest_joystick_axes: dict[str, dict[str, float]] = {}
-        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 10)
-        layout.setSpacing(10)
-
-        header = QHBoxLayout()
-        title = QLabel("Robots")
-        title.setStyleSheet("font-size: 18px; font-weight: 700; color: #f0f3f3;")
-        header.addWidget(title)
-        header.addStretch(1)
-        self.status_label = QLabel()
-        self.status_label.setStyleSheet("color: #aeb8b8;")
-        header.addWidget(self.status_label)
-        layout.addLayout(header)
-
+        robot_group = QGroupBox("Robots disponibles")
+        robot_group_layout = QVBoxLayout(robot_group)
+        robot_group_layout.setContentsMargins(8, 8, 8, 8)
+        robot_group_layout.setSpacing(6)
         self.robot_cards = ManagedRobotCardList(robot_manager, controller_manager)
-        layout.addWidget(self.robot_cards, 1)
+        robot_group_layout.addWidget(self.robot_cards, 1)
+        self.content_layout.addWidget(robot_group, 1)
 
         robot_manager.robots_changed.connect(self._refresh_robots)
         robot_manager.controller_assignments_changed.connect(

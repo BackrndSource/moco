@@ -46,17 +46,32 @@ class MainWindow(QMainWindow):
             }
             QTabWidget::pane {
                 background-color: #181a1b;
-                border: 1px solid #3a4042;
+                border: 0px solid #3a4042;
+                border-top: 1px solid #329586;
             }
             QTabBar::tab {
                 background-color: #222526;
                 color: #e6e8e8;
-                padding: 8px 14px;
+                font-size: 11px;
+                font-weight: bold;
+                min-width: 124px;
+                padding: 4px 14px;
+                border-top: 4px solid transparent;
+                border-bottom: 4px solid transparent;
+                text-align: center;
+            }
+            QTabBar::tab:hover {
+                background-color: #2a2f30;
             }
             QTabBar::tab:selected {
                 background-color: #181a1b;
+                color: #ffffff;
+                border-bottom-color: #329586;
             }
         """)
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.tabBar().setUsesScrollButtons(True)
+        self.tabs.tabBar().setElideMode(Qt.ElideNone)
         self.setCentralWidget(self.tabs)
 
         self.controller_manager = ControllerManager(parent=self)

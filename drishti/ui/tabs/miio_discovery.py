@@ -23,9 +23,10 @@ from ui.robots import Robot, RobotManager
 from ui.widgets.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.widgets.status_bar import StatusBar
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+from ui.tabs.base import BaseTab
 
 
-class MiioDiscoveryTab(QWidget):
+class MiioDiscoveryTab(BaseTab):
     """Discover devices that respond to the Miio hello broadcast."""
 
     device_selected = pyqtSignal(str, int)
@@ -43,15 +44,7 @@ class MiioDiscoveryTab(QWidget):
         self.scan_in_progress = False
         self.next_scan_at = None
 
-        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(22, 18, 22, 10)
-        content_layout.setSpacing(10)
+        content_layout = self.content_layout
 
         settings_group = QGroupBox("Broadcast Miio")
         settings_layout = QVBoxLayout(settings_group)
@@ -92,7 +85,7 @@ class MiioDiscoveryTab(QWidget):
         results_group = QGroupBox("Dispositivos encontrados")
         results_layout = QVBoxLayout(results_group)
         results_layout.setSpacing(10)
-        self.status_label = QLabel("Preparado para enviar el broadcast Miio.")
+        self.status_label.setText("Preparado para enviar el broadcast Miio.")
         self.results_cards = MiioDeviceCardList()
         self.results_cards.selection_changed.connect(self._update_selection_state)
         self.results_cards.device_activated.connect(self._on_card_activated)
@@ -113,14 +106,10 @@ class MiioDiscoveryTab(QWidget):
         footer.addWidget(self.add_to_manager_button)
         results_layout.addLayout(footer)
         content_layout.addWidget(results_group, 1)
-        layout.addWidget(content, 1)
-
-        status_bar = StatusBar()
+        status_bar = self.status_bar
         self.scan_countdown_label = QLabel("Detección automática: desactivada")
-        status_bar.content_layout.addWidget(QLabel(f"UDP {MIIO_PORT}"))
-        status_bar.content_layout.addWidget(self.scan_countdown_label)
-        status_bar.content_layout.addWidget(self.status_label, 1)
-        layout.addWidget(status_bar)
+        status_bar.content_layout.insertWidget(0, QLabel(f"UDP {MIIO_PORT}"))
+        status_bar.content_layout.insertWidget(1, self.scan_countdown_label)
 
         self.auto_scan_timer = QTimer(self)
         self.auto_scan_timer.timeout.connect(self._start_automatic_scan)
