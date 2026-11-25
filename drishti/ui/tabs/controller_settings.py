@@ -161,7 +161,7 @@ class ActionBindingCaptureEdit(QLineEdit):
         event.accept()
 
 
-class ControllerSettingsWidget(QWidget):
+class ControllerSettingsTab(QWidget):
     """Display the shared controller registry and edit its input mappings."""
 
     preview_controller_changed = pyqtSignal(str)

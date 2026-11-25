@@ -38,7 +38,7 @@ from ui.widgets.control_panel import ControlPanel
 logger = logging.getLogger(__name__)
 
 
-class TestWindow(QMainWindow):
+class TestTab(QMainWindow):
     """Sensor and control view for a selected robot."""
 
     controller_selection_changed = pyqtSignal(str)

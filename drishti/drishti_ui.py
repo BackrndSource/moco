@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def run_sensor_mode(args):
     """Run Drishti with discovery and on-demand robot testing."""
-    from ui.windows.window import MainWindow
+    from ui.windows.main import DrishtiWindow
 
     logger.info("Drishti - Sensor Mode")
     logger.info("Starting Drishti robot discovery")
@@ -30,7 +30,7 @@ def run_sensor_mode(args):
     app.setStyle("Fusion")
 
     try:
-        window = MainWindow(
+        window = DrishtiWindow(
             port=args.port,
             log_raw_packets=args.log_raw_packets,
         )

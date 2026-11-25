@@ -13,16 +13,16 @@ from PyQt5.QtWidgets import (
 
 from ui.controllers.manager import ControllerManager
 from ui.controllers.models import ControllerType
-from ui.windows.robots import RobotsWindow
+from ui.tabs.robots import RobotsTab
 from ui.robots import RobotManager
-from ui.windows.test import TestWindow
-from ui.widgets.controller_settings import ControllerSettingsWidget
-from ui.widgets.lan_discovery import LanDiscoveryWidget
-from ui.widgets.miio_discovery import MiioDiscoveryWidget
+from ui.tabs.test import TestTab
+from ui.tabs.controller_settings import ControllerSettingsTab
+from ui.tabs.lan_discovery import LanDiscoveryTab
+from ui.tabs.miio_discovery import MiioDiscoveryTab
 
 
-class MainWindow(QMainWindow):
-    """Main window with the existing Test view and a robot discovery tab."""
+class DrishtiWindow(QMainWindow):
+    """Application shell that owns tabs and coordinates shared managers."""
 
     def __init__(
         self,
@@ -60,11 +60,11 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.controller_manager = ControllerManager(parent=self)
-        self.main_tab = RobotsWindow(self.robot_manager, self.controller_manager)
+        self.main_tab = RobotsTab(self.robot_manager, self.controller_manager)
         self.main_tab.joystick_inputs_changed.connect(
             self._on_main_joystick_inputs_changed
         )
-        self.test_tab = TestWindow(
+        self.test_tab = TestTab(
             port=port,
             log_raw_packets=log_raw_packets,
             robot_manager=self.robot_manager,
@@ -73,17 +73,17 @@ class MainWindow(QMainWindow):
         self.test_tab.controller_selection_changed.connect(
             self._on_test_controller_selection_changed
         )
-        self.lan_discovery_tab = LanDiscoveryWidget(
+        self.lan_discovery_tab = LanDiscoveryTab(
             port=port, robot_manager=self.robot_manager
         )
-        self.miio_discovery_tab = MiioDiscoveryWidget(
+        self.miio_discovery_tab = MiioDiscoveryTab(
             port=port, robot_manager=self.robot_manager
         )
         self.lan_discovery_tab.device_selected.connect(self._connect_to_robot)
         self.miio_discovery_tab.device_selected.connect(self._connect_to_robot)
         self.lan_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.miio_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
-        self.controller_settings_tab = ControllerSettingsWidget(self.controller_manager)
+        self.controller_settings_tab = ControllerSettingsTab(self.controller_manager)
         self.controller_settings_tab.preview_controller_changed.connect(
             self._on_preview_controller_changed
         )
@@ -209,3 +209,7 @@ class MainWindow(QMainWindow):
         self.test_tab.stop_telemetry()
         self.robot_manager.stop()
         event.accept()
+
+
+# Keep the established import name available for callers outside the app entrypoint.
+MainWindow = DrishtiWindow

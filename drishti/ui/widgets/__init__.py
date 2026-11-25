@@ -10,7 +10,6 @@ from .directional_pad import DirectionalPad
 from .motion_control import MotionControlWidget
 from .motion_logic import MotionControlLogic
 from .abstract_card_list import AbstractCardList, CardSelectionMode
-from .controller_settings import ControllerSettingsWidget
 from .controller_cards import (
     ControllerCard,
     ControllerCardItem,
@@ -33,7 +32,6 @@ __all__ = [
     'DirectionalPad',
     'MotionControlWidget',
     'MotionControlLogic',
-    'ControllerSettingsWidget',
     'AbstractCardList',
     'CardSelectionMode',
     'ControllerCard',

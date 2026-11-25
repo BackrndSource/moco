@@ -17,7 +17,7 @@ from ui.widgets.managed_robot_cards import ManagedRobotCardList
 from ui.widgets.theme import DARK_WIDGET_STYLESHEET
 
 
-class RobotsWindow(QWidget):
+class RobotsTab(QWidget):
     """Show managed robots and route selected controllers to their cards."""
 
     joystick_inputs_changed = pyqtSignal(object)
