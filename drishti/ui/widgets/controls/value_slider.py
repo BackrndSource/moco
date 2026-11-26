@@ -3,6 +3,8 @@
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSlider, QWidget
 
+from ui.theme.metrics import SPACE_SM, VALUE_SLIDER_LABEL_EXTRA_WIDTH, ZERO_MARGINS
+
 
 class ValueSlider(QWidget):
     """Horizontal integer slider with configurable range and increments."""
@@ -53,15 +55,16 @@ class ValueSlider(QWidget):
         tick_interval: int,
     ):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_SM)
 
         if label:
             title = QLabel(label)
-            title.setStyleSheet("color: #aeb8b8; font-size: 10px;")
+            title.setProperty("visualRole", "valueSliderTitle")
             layout.addWidget(title)
 
         self._slider = QSlider(Qt.Horizontal)
+        self._slider.setProperty("visualRole", "valueSlider")
         self._slider.setRange(minimum, maximum)
         self._slider.setValue(max(minimum, min(maximum, initial_value)))
         self._slider.setTickPosition(QSlider.TicksBelow)
@@ -70,36 +73,19 @@ class ValueSlider(QWidget):
         self._slider.setPageStep(page_step)
         self._slider.setFocusPolicy(Qt.NoFocus)
         self._slider.valueChanged.connect(self._on_value_changed)
-        self._slider.setStyleSheet("""
-            QSlider::groove:horizontal {
-                background: #343a3b;
-                height: 6px;
-                border-radius: 3px;
-            }
-            QSlider::handle:horizontal {
-                background: #329586;
-                width: 14px;
-                margin: -4px 0;
-                border-radius: 7px;
-            }
-            QSlider::sub-page:horizontal {
-                background: #287c70;
-                border-radius: 3px;
-            }
-        """)
         layout.addWidget(self._slider)
 
         self._value_label = QLabel()
-        self._value_label.setStyleSheet(
-            "color: #8ed0c4; font-size: 10px; font-weight: bold;"
-        )
+        self._value_label.setProperty("visualRole", "valueSliderValue")
         value_text_width = max(
             self._value_label.fontMetrics().horizontalAdvance(
                 f"{value}{self._suffix}"
             )
             for value in (minimum, maximum)
         )
-        self._value_label.setFixedWidth(value_text_width + 8)
+        self._value_label.setFixedWidth(
+            value_text_width + VALUE_SLIDER_LABEL_EXTRA_WIDTH
+        )
         layout.addWidget(self._value_label)
         self._update_value_label(self._slider.value())
 

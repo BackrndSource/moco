@@ -3,6 +3,10 @@
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QGridLayout, QPushButton, QSizePolicy, QWidget
 
+from ui.theme.metrics import SPACE_XS
+from ui.theme.layouts import ALIGN_CENTER, configure_layout
+from ui.theme.metrics import ZERO_MARGINS
+
 
 class DirectionalPad(QWidget):
     """Four-button directional pad that emits controller action names."""
@@ -15,7 +19,7 @@ class DirectionalPad(QWidget):
         "backward": ("\u25bc", "move_backward", 1, 1),
         "right": ("\u25b6", "turn_right", 1, 2),
     }
-    GRID_SPACING = 5
+    GRID_SPACING = SPACE_XS
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -25,39 +29,24 @@ class DirectionalPad(QWidget):
 
     def _setup_ui(self):
         layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(self.GRID_SPACING)
-        layout.setAlignment(Qt.AlignCenter)
-        style = """
-            QPushButton {
-                background-color: #252a2b;
-                color: #d7dede;
-                border: 1px solid #41494b;
-                border-radius: 5px;
-            }
-            QPushButton:hover {
-                background-color: #2d3435;
-                border-color: #53605f;
-            }
-            QPushButton:pressed, QPushButton[controllerActive="true"] {
-                background-color: #285d56;
-                border-color: #329586;
-                color: #ffffff;
-            }
-        """
-
+        configure_layout(
+            layout,
+            margins=ZERO_MARGINS,
+            spacing=self.GRID_SPACING,
+            alignment=ALIGN_CENTER,
+        )
         for direction, (glyph, action, row, column) in self.DIRECTIONS.items():
             button = QPushButton(glyph, self)
+            button.setProperty("visualRole", "directionalPad")
             button_size = max(button.sizeHint().width(), button.sizeHint().height())
             button.setFixedSize(button_size, button_size)
-            button.setStyleSheet(style)
             button.pressed.connect(
                 lambda action=action: self.action_changed.emit(action, True)
             )
             button.released.connect(
                 lambda action=action: self.action_changed.emit(action, False)
             )
-            layout.addWidget(button, row, column, Qt.AlignCenter)
+            layout.addWidget(button, row, column, ALIGN_CENTER)
             self._buttons[direction] = button
 
     def resizeEvent(self, event):

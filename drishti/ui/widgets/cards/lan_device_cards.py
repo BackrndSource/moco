@@ -15,6 +15,16 @@ from ui.widgets.cards.abstract_card_list import (
     AbstractCardList,
     CardSelectionMode,
 )
+from ui.theme.metrics import (
+    CARD_MARGINS,
+    DISCOVERY_BADGE_HEIGHT,
+    DISCOVERY_CARD_ICON_SIZE,
+    SPACE_CARD,
+    SPACE_MD,
+    SPACE_SM,
+    ZERO_MARGINS,
+)
+from ui.theme.layouts import ALIGN_CENTER, ALIGN_VCENTER
 
 
 @dataclass(frozen=True)
@@ -37,79 +47,48 @@ class LanDeviceCard(QPushButton):
         self.setMinimumHeight(70)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet("""
-            QPushButton#lanDeviceCard {
-                text-align: left;
-                background-color: #202526;
-                border: 1px solid #3a4042;
-                border-radius: 10px;
-                padding: 6px;
-            }
-            QPushButton#lanDeviceCard:hover {
-                background-color: #272e2f;
-                border-color: #53605f;
-            }
-            QPushButton#lanDeviceCard[selected="true"] {
-                background-color: #203a36;
-                border: 1px solid #329586;
-            }
-        """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(10)
+        layout.setContentsMargins(*CARD_MARGINS)
+        layout.setSpacing(SPACE_MD)
 
         icon = QLabel("R")
-        icon.setFixedSize(54, 54)
-        icon.setAlignment(Qt.AlignCenter)
-        icon.setStyleSheet(
-            "background-color: #293c3a; color: #8ed0c4;"
-            "border: 1px solid #3b625b; border-radius: 11px;"
-            "font-size: 20px; font-weight: 700;"
-        )
+        icon.setFixedSize(*DISCOVERY_CARD_ICON_SIZE)
+        icon.setAlignment(ALIGN_CENTER)
+        icon.setProperty("visualRole", "cardIcon")
         layout.addWidget(icon)
 
         heading = QVBoxLayout()
-        heading.setContentsMargins(0, 0, 0, 0)
-        heading.setSpacing(8)
+        heading.setContentsMargins(*ZERO_MARGINS)
+        heading.setSpacing(SPACE_CARD)
 
         address = QLabel(item.address)
-        address.setStyleSheet("font-size: 14px; font-weight: 700; color: #f0f3f3;")
-        heading.addWidget(address, 0, Qt.AlignVCenter)
+        address.setProperty("visualRole", "cardTitle")
+        heading.addWidget(address, 0, ALIGN_VCENTER)
 
         badge_layout = QHBoxLayout()
-        badge_layout.setContentsMargins(0, 0, 0, 0)
-        badge_layout.setSpacing(7)
+        badge_layout.setContentsMargins(*ZERO_MARGINS)
+        badge_layout.setSpacing(SPACE_SM)
         badge_layout.addWidget(
             self._port_badge(f"SangamIO · {sangamio_port}", item.sangamio_open),
             0,
-            Qt.AlignVCenter,
+            ALIGN_VCENTER,
         )
         badge_layout.addWidget(
-            self._port_badge("SSH · 22", item.ssh_open), 0, Qt.AlignVCenter
+            self._port_badge("SSH · 22", item.ssh_open), 0, ALIGN_VCENTER
         )
         badge_layout.addStretch(1)
         heading.addLayout(badge_layout)
 
         layout.addLayout(heading, 1)
-        layout.setAlignment(heading, Qt.AlignVCenter)
+        layout.setAlignment(heading, ALIGN_VCENTER)
 
     @staticmethod
     def _port_badge(label: str, available: bool) -> QLabel:
         badge = QLabel(label)
-        badge.setFixedHeight(16)
-        if available:
-            badge.setStyleSheet(
-                "background-color: #24483d; color: #9ce0bd;"
-                "border: none; border-radius: 6px;"
-                "padding: 0px 6px; font-size: 9px; font-weight: 600;"
-            )
-        else:
-            badge.setStyleSheet(
-                "background-color: #303536; color: #969f9f;"
-                "border: none; border-radius: 6px;"
-                "padding: 0px 6px; font-size: 9px;"
-            )
+        badge.setFixedHeight(DISCOVERY_BADGE_HEIGHT)
+        badge.setProperty("visualRole", "cardBadge")
+        badge.setProperty("statusState", "success" if available else "neutral")
         return badge
 
     def mouseDoubleClickEvent(self, event):

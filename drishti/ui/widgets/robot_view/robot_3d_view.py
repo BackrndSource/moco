@@ -26,34 +26,22 @@ from .robot_3d_geometry import (
     rotate_wheel_x,
 )
 from ui.widgets.common.battery_indicator import BatteryIndicator
-from ui.widgets.common.theme import set_button_variant
+from ui.theme import PALETTE, ROBOT_VIEW_COLORS, set_button_variant
+from ui.theme.layouts import ALIGN_CENTER, ALIGN_RIGHT, configure_layout
+from ui.theme.metrics import (
+    OVERLAY_COUNTER_MARGINS,
+    OVERLAY_MARGINS,
+    ROBOT_BUTTON_COUNTER_SIZE,
+    ROBOT_OVERLAY_INSET,
+    ROBOT_VIEW_SELECTOR_SIZE,
+    SPACE_CARD,
+    SPACE_NONE,
+    SPACE_XS,
+    ZERO_MARGINS,
+)
 
 
-# Color palette (RGBA, 0.0-1.0)
-COLORS = {
-    'body': (0.5, 0.5, 0.5, 0.6),
-    'body_edge': (0.4, 0.4, 0.4, 1.0),
-    'bumper_ok': (0.5, 0.5, 0.5, 1.0),
-    'bumper_triggered': (1.0, 0.15, 0.15, 1.0),
-    'lidar': (0.3, 0.3, 0.3, 1.0),
-    'lidar_spinner': (0.5, 0.7, 0.9, 1.0),
-    'lidar_spinner_active': (0.3, 0.9, 1.0, 1.0),
-    'wheel': (0.25, 0.25, 0.25, 1.0),
-    'wheel_moving': (0.3, 0.75, 0.3, 1.0),
-    'brush_off': (0.6, 0.4, 0.2, 0.8),
-    'brush_spinning': (1.0, 0.5, 0.2, 1.0),
-    'side_brush': (0.7, 0.7, 0.7, 1.0),
-    'cliff_ok': (0.2, 0.85, 0.2, 1.0),
-    'cliff_triggered': (1.0, 0.15, 0.15, 1.0),
-    'button_off': (0.4, 0.4, 0.4, 1.0),
-    'button_on': (0.2, 0.85, 0.2, 1.0),
-    'fan': (0.5, 0.5, 0.6, 0.8),
-    'fan_spinning': (0.4, 0.6, 0.9, 1.0),
-    'grid': (0.25, 0.25, 0.25, 0.5),
-    'axis_x': (1.0, 0.2, 0.2, 1.0),
-    'axis_y': (0.2, 1.0, 0.2, 1.0),
-    'axis_z': (0.2, 0.2, 1.0, 1.0),
-}
+COLORS = ROBOT_VIEW_COLORS
 
 # Camera presets
 CAMERA_PRESETS = {
@@ -173,7 +161,6 @@ class Robot3DView(QWidget):
         self.battery_level = 0
         self.battery_voltage = 0.0
         self.is_charging = False
-        self._charging_animation_phase = 0
 
         # Sensor state cache for change detection
         self._cache = {}
@@ -197,13 +184,12 @@ class Robot3DView(QWidget):
     def _setup_ui(self):
         """Set up the widget layout."""
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        configure_layout(layout, margins=ZERO_MARGINS, spacing=SPACE_NONE)
 
         # OpenGL widget (full size)
         self.gl_widget = gl.GLViewWidget()
         self.gl_widget.setCameraPosition(**CAMERA_PRESETS['iso'])
-        self.gl_widget.setBackgroundColor("#181a1b")
+        self.gl_widget.setBackgroundColor(PALETTE["window"])
         layout.addWidget(self.gl_widget, 1)
 
         # View controls overlay (top-left)
@@ -219,23 +205,17 @@ class Robot3DView(QWidget):
         """Create floating view control buttons."""
         self.view_overlay = QWidget(self.gl_widget)
         self.view_overlay.setObjectName("robotViewOverlay")
-        self.view_overlay.setStyleSheet("""
-            QWidget#robotViewOverlay {
-                background-color: rgba(34, 37, 38, 235);
-                border: 1px solid #3a4042;
-                border-radius: 8px;
-            }
-        """)
-        self.view_overlay.setFixedSize(96, 172)
-        self.view_overlay.move(10, 10)
+        self.view_overlay.setAttribute(Qt.WA_StyledBackground, True)
+        self.view_overlay.setFixedSize(*ROBOT_VIEW_SELECTOR_SIZE)
+        self.view_overlay.move(ROBOT_OVERLAY_INSET, ROBOT_OVERLAY_INSET)
 
         layout = QVBoxLayout(self.view_overlay)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(5)
+        layout.setContentsMargins(*OVERLAY_MARGINS)
+        layout.setSpacing(SPACE_XS)
 
         title = QLabel("Vista")
-        title.setStyleSheet("color: #e6e8e8; font-weight: bold; background: transparent;")
-        title.setAlignment(Qt.AlignCenter)
+        title.setProperty("visualRole", "overlayTitle")
+        title.setAlignment(ALIGN_CENTER)
         layout.addWidget(title)
 
         for name in ['Iso', 'Top', 'Front', 'Side']:
@@ -254,46 +234,43 @@ class Robot3DView(QWidget):
         """Create button counter overlay (shown when buttons are pressed)."""
         self.button_overlay = QWidget(self.gl_widget)
         self.button_overlay.setObjectName("robotButtonOverlay")
-        self.button_overlay.setStyleSheet("""
-            QWidget#robotButtonOverlay {
-                background-color: rgba(34, 37, 38, 235);
-                border: 1px solid #3a4042;
-                border-radius: 8px;
-            }
-        """)
-        self.button_overlay.setFixedSize(120, 70)
+        self.button_overlay.setAttribute(Qt.WA_StyledBackground, True)
+        self.button_overlay.setFixedSize(*ROBOT_BUTTON_COUNTER_SIZE)
         self.button_overlay.hide()  # Hidden by default
 
         layout = QVBoxLayout(self.button_overlay)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(4)
+        configure_layout(
+            layout,
+            margins=OVERLAY_COUNTER_MARGINS,
+            spacing=SPACE_XS,
+        )
 
         title = QLabel("Botones")
-        title.setStyleSheet("color: #e6e8e8; font-weight: bold; font-size: 11px; background: transparent;")
-        title.setAlignment(Qt.AlignCenter)
+        title.setProperty("visualRole", "overlayTitleSmall")
+        title.setAlignment(ALIGN_CENTER)
         layout.addWidget(title)
 
         # Start button counter
         start_layout = QHBoxLayout()
-        start_layout.setSpacing(8)
+        start_layout.setSpacing(SPACE_CARD)
         start_label = QLabel("Inicio:")
-        start_label.setStyleSheet("color: #aeb8b8; font-size: 11px; background: transparent;")
+        start_label.setProperty("visualRole", "overlayLabelSmall")
         start_layout.addWidget(start_label)
         self.start_counter_label = QLabel("0")
-        self.start_counter_label.setStyleSheet("color: #8ed0c4; font-size: 14px; font-weight: bold; background: transparent;")
-        self.start_counter_label.setAlignment(Qt.AlignRight)
+        self.start_counter_label.setProperty("visualRole", "overlayValue")
+        self.start_counter_label.setAlignment(ALIGN_RIGHT)
         start_layout.addWidget(self.start_counter_label)
         layout.addLayout(start_layout)
 
         # Home/Dock button counter
         home_layout = QHBoxLayout()
-        home_layout.setSpacing(8)
+        home_layout.setSpacing(SPACE_CARD)
         home_label = QLabel("Base:")
-        home_label.setStyleSheet("color: #aeb8b8; font-size: 11px; background: transparent;")
+        home_label.setProperty("visualRole", "overlayLabelSmall")
         home_layout.addWidget(home_label)
         self.home_counter_label = QLabel("0")
-        self.home_counter_label.setStyleSheet("color: #8ed0c4; font-size: 14px; font-weight: bold; background: transparent;")
-        self.home_counter_label.setAlignment(Qt.AlignRight)
+        self.home_counter_label.setProperty("visualRole", "overlayValue")
+        self.home_counter_label.setAlignment(ALIGN_RIGHT)
         home_layout.addWidget(self.home_counter_label)
         layout.addLayout(home_layout)
 
@@ -303,14 +280,14 @@ class Robot3DView(QWidget):
         # Position battery overlay at bottom-right
         if hasattr(self, 'battery_overlay'):
             self.battery_overlay.move(
-                self.width() - self.battery_overlay.width() - 10,
-                self.height() - self.battery_overlay.height() - 10
+                self.width() - self.battery_overlay.width() - ROBOT_OVERLAY_INSET,
+                self.height() - self.battery_overlay.height() - ROBOT_OVERLAY_INSET
             )
         # Position button overlay at top-right
         if hasattr(self, 'button_overlay'):
             self.button_overlay.move(
-                self.width() - self.button_overlay.width() - 10,
-                10
+                self.width() - self.button_overlay.width() - ROBOT_OVERLAY_INSET,
+                ROBOT_OVERLAY_INSET
             )
 
     def _set_camera_preset(self, preset: str):
@@ -621,12 +598,6 @@ class Robot3DView(QWidget):
         # Update lidar spinner rotation when enabled
         if self.lidar_enabled:
             self.lidar_spinner_angle += 8.0  # Constant spin rate
-
-        # Update battery charging animation
-        if self.is_charging:
-            self._charging_animation_phase += 1
-            if self._charging_animation_phase % 10 == 0:  # Every ~160ms
-                self.battery_overlay.advance_animation()
 
         # Update animated geometry (brushes/fan/wheels/lidar)
         self._update_animated_geometry()

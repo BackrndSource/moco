@@ -29,6 +29,9 @@ from ui.widgets.controls.control_panel import ControlPanel
 from ui.tabs.base import BaseTab
 from .connection_panel import ConnectionPanel
 from ui.input.keyboard_router import KeyboardInputRouter
+from ui.theme import set_status_state
+from ui.theme.layouts import configure_layout
+from ui.theme.metrics import SPACE_MD, ZERO_MARGINS
 
 logger = logging.getLogger(__name__)
 
@@ -109,8 +112,11 @@ class TestTab(BaseTab):
 
         # Content area: robot view (left) + control panel (right)
         control_content_layout = QHBoxLayout()
-        control_content_layout.setContentsMargins(0, 0, 0, 0)
-        control_content_layout.setSpacing(10)
+        configure_layout(
+            control_content_layout,
+            margins=ZERO_MARGINS,
+            spacing=SPACE_MD,
+        )
 
         # 3D robot view
         self.robot_3d_view = Robot3DView()
@@ -134,7 +140,7 @@ class TestTab(BaseTab):
         # Status bar
         self.connection_status_label = self.status_label
         self.connection_status_label.setText("Sin robot seleccionado")
-        self.connection_status_label.setStyleSheet("color: #aeb8b8; font-weight: bold;")
+        set_status_state(self.connection_status_label, "neutral")
         self.setFocusPolicy(Qt.StrongFocus)
         if self.robot_manager is not None:
             self.robot_manager.robot_removed.connect(self._on_managed_robot_removed)
@@ -157,7 +163,7 @@ class TestTab(BaseTab):
         self._set_motors_off()
         self._set_connection_controls(False)
         self.connection_status_label.setText("Sin robot seleccionado")
-        self.connection_status_label.setStyleSheet("color: #666; font-weight: bold;")
+        set_status_state(self.connection_status_label, "neutral")
         self.robot_connection_changed.emit(None)
         self.show_status("El robot fue quitado del manager")
 
@@ -211,7 +217,7 @@ class TestTab(BaseTab):
         except Exception as e:
             logger.error(f"Failed to start telemetry: {e}")
             self.connection_status_label.setText("Connection Failed")
-            self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
+            set_status_state(self.connection_status_label, "error")
             self.show_status(f"Error: {e}")
 
     def _on_managed_robot_registry_changed(self, _robots):
@@ -282,9 +288,7 @@ class TestTab(BaseTab):
             )
         else:
             self.connection_status_label.setText("Connecting...")
-            self.connection_status_label.setStyleSheet(
-                "color: #666; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "warning")
         self._set_connection_controls(True)
         if not self._using_manager_session:
             self._start_telemetry()
@@ -335,9 +339,7 @@ class TestTab(BaseTab):
         self._set_connection_controls(False)
         if hasattr(self, "connection_status_label"):
             self.connection_status_label.setText("Sin robot seleccionado")
-            self.connection_status_label.setStyleSheet(
-                "color: #666; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "neutral")
         if hasattr(self, "status_bar"):
             self.show_status("Sin robot seleccionado")
 
@@ -360,19 +362,13 @@ class TestTab(BaseTab):
             return
         if state.connection == "connected":
             self.connection_status_label.setText(f"Connected to {ip}")
-            self.connection_status_label.setStyleSheet(
-                "color: #83d6a0; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "success")
         elif state.connection == "connecting":
             self.connection_status_label.setText("Connecting to SangamIO...")
-            self.connection_status_label.setStyleSheet(
-                "color: #e2c56e; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "warning")
         else:
             self.connection_status_label.setText("Desconectado · reintentando")
-            self.connection_status_label.setStyleSheet(
-                "color: #e59b9b; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "error")
         self.show_status(state.message, 3000)
 
     def _update_sensor_view(self, data: dict):
@@ -434,12 +430,10 @@ class TestTab(BaseTab):
             return
         if connected:
             self.connection_status_label.setText(f"Connected to {self.robot_ip}")
-            self.connection_status_label.setStyleSheet(
-                "color: green; font-weight: bold;"
-            )
+            set_status_state(self.connection_status_label, "success")
         else:
             self.connection_status_label.setText("Disconnected")
-            self.connection_status_label.setStyleSheet("color: red; font-weight: bold;")
+            set_status_state(self.connection_status_label, "error")
 
         self.show_status(message, 3000)
         logger.info(message)

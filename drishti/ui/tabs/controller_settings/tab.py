@@ -37,6 +37,25 @@ from ui.widgets.cards.controller_cards import (
     ControllerCardList,
 )
 from ui.tabs.base import BaseTab
+from ui.theme import set_button_variant, set_status_state, set_visual_state
+from ui.theme.layouts import (
+    ALIGN_HCENTER,
+    ALIGN_LEFT_CENTER,
+    ALIGN_VCENTER,
+    configure_layout,
+)
+from ui.theme.metrics import (
+    CONTROLLER_DEVICE_PANEL_MARGINS,
+    CONTROLLER_LIST_MIN_WIDTH,
+    ICON_BUTTON_SIZE,
+    JOYSTICK_PREVIEW_SIZE,
+    SPACE_MD,
+    SPACE_SM,
+    SPACE_TIGHT,
+    SPACE_XS,
+    SPACE_XL,
+    ZERO_MARGINS,
+)
 from ui.widgets.controls.velocity_joystick import VelocityJoystick
 from .binding_widgets import (
     ActionBindingCaptureEdit,
@@ -99,20 +118,22 @@ class ControllerSettingsTab(BaseTab):
         content_layout = self.content_layout
 
         content = QHBoxLayout()
-        content.setSpacing(10)
+        content.setSpacing(SPACE_MD)
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(10)
+        configure_layout(left_layout, margins=ZERO_MARGINS, spacing=SPACE_MD)
         devices_group = QGroupBox("Controladores detectados")
         devices_layout = QVBoxLayout(devices_group)
-        devices_layout.setContentsMargins(5, 8, 5, 8)
-        devices_layout.setSpacing(10)
+        configure_layout(
+            devices_layout,
+            margins=CONTROLLER_DEVICE_PANEL_MARGINS,
+            spacing=SPACE_MD,
+        )
         self.controller_cards = ControllerCardList(
             "No se detectaron controladores.",
             selection_mode=CardSelectionMode.SINGLE,
         )
-        self.controller_cards.setMinimumWidth(300)
+        self.controller_cards.setMinimumWidth(CONTROLLER_LIST_MIN_WIDTH)
         self.controller_cards.selection_changed.connect(
             self._on_controller_cards_selection_changed
         )
@@ -122,14 +143,14 @@ class ControllerSettingsTab(BaseTab):
 
         self.details_content = QWidget()
         details_content_layout = QVBoxLayout(self.details_content)
-        details_content_layout.setContentsMargins(0, 0, 0, 0)
+        configure_layout(details_content_layout, margins=ZERO_MARGINS, spacing=SPACE_SM)
         self.empty_detail_label = QLabel("Selecciona un controlador.")
         self.empty_detail_label.setWordWrap(True)
         details_content_layout.addWidget(self.empty_detail_label)
 
         self.controller_name_group = QGroupBox("General")
         name_layout = QHBoxLayout(self.controller_name_group)
-        name_layout.setSpacing(12)
+        name_layout.setSpacing(SPACE_XL)
         name_layout.addWidget(QLabel("Nombre"))
         self.controller_name_edit = QLineEdit()
         self.controller_name_edit.setToolTip(
@@ -162,7 +183,7 @@ class ControllerSettingsTab(BaseTab):
         layout = QVBoxLayout(group)
 
         form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        form.setLabelAlignment(ALIGN_LEFT_CENTER)
         for action, label in CONTROLLER_ACTION_LABELS.items():
             editor = ActionBindingCaptureEdit()
             editor.setText(
@@ -183,8 +204,7 @@ class ControllerSettingsTab(BaseTab):
 
             row = QWidget()
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(4)
+            configure_layout(row_layout, margins=ZERO_MARGINS, spacing=SPACE_XS)
             row_layout.addWidget(editor, 1)
 
             confirm_button = QPushButton("✓")
@@ -212,36 +232,27 @@ class ControllerSettingsTab(BaseTab):
                 )
             )
             for button in (confirm_button, cancel_button, clear_button):
-                button.setFixedSize(32, 32)
-                button.setStyleSheet(
-                    "padding: 0px; font-size: 14px; font-weight: bold;"
-                )
-            cancel_button.setStyleSheet(
-                "padding: 0px; font-size: 14px; font-weight: bold;"
-                "background-color: #55595c; border-color: #707578;"
-                "color: #f0f0f0;"
-            )
-            clear_button.setStyleSheet(
-                "padding: 0px; font-size: 14px; font-weight: bold;"
-                "background-color: #a83232; border-color: #c34848;"
-                "color: #ffffff;"
-            )
+                button.setFixedSize(ICON_BUTTON_SIZE, ICON_BUTTON_SIZE)
+                button.setProperty("iconButton", "true")
+                set_button_variant(button, "secondary", compact=True)
+            set_button_variant(confirm_button, "primary", compact=True)
+            set_button_variant(clear_button, "danger", compact=True)
             confirm_button.hide()
             cancel_button.hide()
-            row_layout.addWidget(confirm_button, 0, Qt.AlignVCenter)
-            row_layout.addWidget(cancel_button, 0, Qt.AlignVCenter)
-            row_layout.addWidget(clear_button, 0, Qt.AlignVCenter)
+            row_layout.addWidget(confirm_button, 0, ALIGN_VCENTER)
+            row_layout.addWidget(cancel_button, 0, ALIGN_VCENTER)
+            row_layout.addWidget(clear_button, 0, ALIGN_VCENTER)
             self._action_capture_buttons[action] = (
                 confirm_button,
                 cancel_button,
                 clear_button,
             )
             field_label = QLabel(label)
-            field_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            field_label.setAlignment(ALIGN_LEFT_CENTER)
             label_container = QWidget()
             label_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
             label_layout = QVBoxLayout(label_container)
-            label_layout.setContentsMargins(0, 0, 0, 0)
+            configure_layout(label_layout, margins=ZERO_MARGINS)
             label_layout.addStretch()
             label_layout.addWidget(field_label)
             label_layout.addStretch()
@@ -335,7 +346,7 @@ class ControllerSettingsTab(BaseTab):
             if joystick_capture
             else "Pulsa una o m\u00e1s teclas alternativas..."
         )
-        editor.setStyleSheet("border: 2px solid #4CAF50; padding: 6px;")
+        set_visual_state(editor, "captureActive", "true")
         editor.setToolTip(
             "Capturando controles. Pulsa varios y confirma para guardarlos."
             if joystick_capture
@@ -447,7 +458,7 @@ class ControllerSettingsTab(BaseTab):
         else:
             editor.setText(self._capture_original)
 
-        editor.setStyleSheet("")
+        set_visual_state(editor, "captureActive", "false")
         editor.setToolTip("")
         editor.setPlaceholderText(
             "Haz clic para asignar botones o direcciones de cruceta"
@@ -486,9 +497,7 @@ class ControllerSettingsTab(BaseTab):
         self._action_editors[action].clear()
 
     def _set_capture_status(self, message: str, error: bool = False):
-        self.status_label.setStyleSheet(
-            "color: #f44336;" if error else "color: #81C784;"
-        )
+        set_status_state(self.status_label, "error" if error else "success")
         self.status_label.setText(message)
 
     def _restore_status_after_capture(self):
@@ -516,7 +525,7 @@ class ControllerSettingsTab(BaseTab):
     def _create_joystick_group(self) -> QWidget:
         group = QWidget()
         layout = QHBoxLayout(group)
-        layout.setContentsMargins(0, 0, 0, 0)
+        configure_layout(layout, margins=ZERO_MARGINS)
         axis_group = QGroupBox("Asignación de ejes")
         axis_layout = QVBoxLayout(axis_group)
         self.axis_availability_label = QLabel(
@@ -525,7 +534,7 @@ class ControllerSettingsTab(BaseTab):
         self.axis_availability_label.setWordWrap(True)
         axis_layout.addWidget(self.axis_availability_label)
         form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        form.setLabelAlignment(ALIGN_LEFT_CENTER)
 
         for action, label in (
             ("forward", "Avance / retroceso"),
@@ -534,9 +543,9 @@ class ControllerSettingsTab(BaseTab):
         ):
             row = QWidget()
             row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
+            configure_layout(row_layout, margins=ZERO_MARGINS)
             selector = WheelSafeComboBox()
-            selector.view().setSpacing(2)
+            selector.view().setSpacing(SPACE_TIGHT)
             selector.currentIndexChanged.connect(
                 lambda _, selected_action=action: self._on_axis_selector_changed(
                     selected_action
@@ -554,7 +563,7 @@ class ControllerSettingsTab(BaseTab):
 
                 row_layout.addWidget(QLabel("/"))
                 secondary_selector = WheelSafeComboBox()
-                secondary_selector.view().setSpacing(2)
+                secondary_selector.view().setSpacing(SPACE_TIGHT)
                 secondary_selector.addItem("Ninguno", None)
                 self._turn_secondary_selector = secondary_selector
                 secondary_selector.currentIndexChanged.connect(
@@ -574,11 +583,11 @@ class ControllerSettingsTab(BaseTab):
                 row_layout.addWidget(invert)
 
             field_label = QLabel(label)
-            field_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            field_label.setAlignment(ALIGN_LEFT_CENTER)
             label_container = QWidget()
             label_container.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
             label_layout = QVBoxLayout(label_container)
-            label_layout.setContentsMargins(0, 0, 0, 0)
+            configure_layout(label_layout, margins=ZERO_MARGINS)
             label_layout.addStretch()
             label_layout.addWidget(field_label)
             label_layout.addStretch()
@@ -588,8 +597,11 @@ class ControllerSettingsTab(BaseTab):
 
         preview_group = QGroupBox("Prueba del joystick")
         preview_layout = QVBoxLayout(preview_group)
-        self.preview_joystick = VelocityJoystick(size=90, mouse_enabled=False)
-        preview_layout.addWidget(self.preview_joystick, 0, Qt.AlignHCenter)
+        self.preview_joystick = VelocityJoystick(
+            size=JOYSTICK_PREVIEW_SIZE,
+            mouse_enabled=False,
+        )
+        preview_layout.addWidget(self.preview_joystick, 0, ALIGN_HCENTER)
         self.preview_speed_slider = NormalizedValueSlider("Velocidad")
         self.preview_speed_slider.set_read_only()
         self.preview_speed_slider.setSizePolicy(
@@ -646,7 +658,7 @@ class ControllerSettingsTab(BaseTab):
             image_path=self._controller_image_path(controller),
             details=(device_type, device_id),
             status="Conectado" if controller.connected else "Desconectado",
-            status_color="#71d1a3" if controller.connected else "#a0a7a8",
+            status_tone="success" if controller.connected else "neutral",
             tooltip=controller.id,
             detail_tooltips=("", "VID:PID" if controller.vendor_id is not None else ""),
         )
@@ -938,12 +950,12 @@ class ControllerSettingsTab(BaseTab):
         self._apply_joystick_preview(controller)
 
     def _show_configuration_error(self, message: str):
-        self.status_label.setStyleSheet("color: #f44336;")
+        set_status_state(self.status_label, "error")
         self.status_label.setText(
             f"No se pudo cargar o guardar la configuración: {message}"
         )
 
     @pyqtSlot(str)
     def show_input_error(self, message: str):
-        self.status_label.setStyleSheet("color: #f44336;")
+        set_status_state(self.status_label, "error")
         self.status_label.setText(f"No se pudo iniciar SDL2: {message}")

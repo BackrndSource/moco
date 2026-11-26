@@ -22,8 +22,15 @@ from .compact_actuator import CompactActuatorRow
 from .motion_control import MotionControlWidget
 from core.robots.motion_logic import MotionControlLogic
 from .actuator_controls import LidarControl, LEDControl, PowerControl
-
-
+from ui.theme.metrics import (
+    CONTROL_PANEL_CONTENT_MARGINS,
+    CONTROL_PANEL_CONTENT_WIDTH,
+    CONTROL_PANEL_WIDTH,
+    SPACE_NONE,
+    SPACE_SM,
+    ZERO_MARGINS,
+)
+from ui.theme.layouts import configure_layout
 
 class ControlPanel(QWidget):
     """Compose motion, actuator, sensor, and power controls."""
@@ -41,34 +48,29 @@ class ControlPanel(QWidget):
         motion_logic: MotionControlLogic | None = None,
     ):
         super().__init__(parent)
-        self.setFixedWidth(300)
+        self.setFixedWidth(CONTROL_PANEL_WIDTH)
         self.stop_repeat_interval_ms = stop_repeat_interval_ms
         self.motion_logic = motion_logic
         self._setup_ui()
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+        configure_layout(main_layout, margins=ZERO_MARGINS, spacing=SPACE_NONE)
 
         # Scroll area
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        scroll.setStyleSheet("""
-            QScrollArea { border: none; background-color: transparent; }
-            QScrollBar:vertical { background-color: #181a1b; width: 8px; }
-            QScrollBar::handle:vertical { background-color: #3a4042; border-radius: 4px; min-height: 20px; }
-            QScrollBar::handle:vertical:hover { background-color: #596162; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        """)
 
         content = QWidget()
-        content.setFixedWidth(292)
+        content.setFixedWidth(CONTROL_PANEL_CONTENT_WIDTH)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(5, 5, 5, 5)
-        layout.setSpacing(6)
+        configure_layout(
+            layout,
+            margins=CONTROL_PANEL_CONTENT_MARGINS,
+            spacing=SPACE_SM,
+        )
 
         # === Motion Control (TOP) ===
         self.motion_group = QGroupBox("Control de movimiento")

@@ -10,6 +10,7 @@ from core.controllers.models import ControllerAction, JoystickController
 from core.robots.manager import RobotManager
 from ui.widgets.cards.managed_robot_cards import ManagedRobotCardList
 from ui.tabs.base import BaseTab
+from ui.theme.metrics import CARD_MARGINS, SPACE_SM
 from ui.input.keyboard_router import KeyboardInputRouter
 
 
@@ -37,8 +38,8 @@ class RobotsTab(BaseTab):
         self._latest_joystick_axes: dict[str, dict[str, float]] = {}
         robot_group = QGroupBox("Robots disponibles")
         robot_group_layout = QVBoxLayout(robot_group)
-        robot_group_layout.setContentsMargins(8, 8, 8, 8)
-        robot_group_layout.setSpacing(6)
+        robot_group_layout.setContentsMargins(*CARD_MARGINS)
+        robot_group_layout.setSpacing(SPACE_SM)
         self.robot_cards = ManagedRobotCardList(robot_manager, controller_manager)
         robot_group_layout.addWidget(self.robot_cards, 1)
         self.content_layout.addWidget(robot_group, 1)

@@ -22,6 +22,7 @@ from core.robots.manager import RobotManager
 from core.robots.models import Robot
 from ui.widgets.cards.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.tabs.base import BaseTab
+from ui.theme.metrics import SPACE_MD
 
 
 class MiioDiscoveryTab(BaseTab):
@@ -46,7 +47,7 @@ class MiioDiscoveryTab(BaseTab):
 
         settings_group = QGroupBox("Broadcast Miio")
         settings_layout = QVBoxLayout(settings_group)
-        settings_layout.setSpacing(10)
+        settings_layout.setSpacing(SPACE_MD)
         controls_layout = QHBoxLayout()
         controls_layout.addWidget(QLabel("Broadcast:"))
         self.broadcast_input = QLineEdit(self.broadcast_address)
@@ -82,7 +83,7 @@ class MiioDiscoveryTab(BaseTab):
 
         results_group = QGroupBox("Dispositivos encontrados")
         results_layout = QVBoxLayout(results_group)
-        results_layout.setSpacing(10)
+        results_layout.setSpacing(SPACE_MD)
         self.status_label.setText("Preparado para enviar el broadcast Miio.")
         self.results_cards = MiioDeviceCardList()
         self.results_cards.selection_changed.connect(self._update_selection_state)

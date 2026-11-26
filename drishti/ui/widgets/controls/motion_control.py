@@ -13,6 +13,16 @@ from .directional_pad import DirectionalPad
 from core.robots.motion_logic import MotionControlLogic
 from .value_slider import ValueSlider
 from .velocity_joystick import VelocityJoystick
+from ui.theme import set_button_variant, set_visual_state
+from ui.theme.metrics import (
+    MOTION_BUTTON_HEIGHT,
+    MOTION_JOYSTICK_SIZE,
+    SPACE_TIGHT,
+    SPACE_SM,
+    SPACE_XS,
+    ZERO_MARGINS,
+)
+from ui.theme.layouts import configure_layout
 
 
 class MotionControlWidget(QWidget):
@@ -33,8 +43,8 @@ class MotionControlWidget(QWidget):
         parent=None,
         stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
         logic: MotionControlLogic | None = None,
-        joystick_size: int = 96,
-        button_height: int = 28,
+        joystick_size: int = MOTION_JOYSTICK_SIZE,
+        button_height: int = MOTION_BUTTON_HEIGHT,
     ):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -67,12 +77,11 @@ class MotionControlWidget(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        configure_layout(layout, margins=ZERO_MARGINS, spacing=SPACE_TIGHT)
 
         # Top row: directional buttons on the left, joystick on the right
         top_row = QHBoxLayout()
-        top_row.setSpacing(6)
+        top_row.setSpacing(SPACE_SM)
 
         self.directional_pad = DirectionalPad()
         self.directional_pad.action_changed.connect(
@@ -104,7 +113,7 @@ class MotionControlWidget(QWidget):
         layout.addWidget(self.speed_slider)
 
         buttons_row = QHBoxLayout()
-        buttons_row.setSpacing(5)
+        buttons_row.setSpacing(SPACE_XS)
 
         self.motor_toggle = QPushButton("OFF")
         self.motor_toggle.setCheckable(True)
@@ -120,21 +129,7 @@ class MotionControlWidget(QWidget):
         self.stop_btn = QPushButton("STOP")
         self.stop_btn.setFixedHeight(self.button_height)
         self.stop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.stop_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #252a2b;
-                color: #e6e8e8;
-                font-weight: bold;
-                border: 1px solid #41494b;
-                border-radius: 5px;
-                padding: 0 6px;
-            }
-            QPushButton:hover { background-color: #2d3435; }
-            QPushButton:pressed, QPushButton[controllerActive="true"] {
-                background-color: #285d56;
-                border-color: #329586;
-            }
-        """)
+        set_button_variant(self.stop_btn, "secondary", compact=True)
         self.stop_btn.pressed.connect(
             lambda: self.set_input_action("stop", self._panel_source, True)
         )
@@ -146,21 +141,7 @@ class MotionControlWidget(QWidget):
         self.estop_btn = QPushButton("E-STOP")
         self.estop_btn.setFixedHeight(self.button_height)
         self.estop_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.estop_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #342323;
-                color: #f0d2d2;
-                font-weight: bold;
-                border: 1px solid #674040;
-                border-radius: 5px;
-                padding: 0 6px;
-            }
-            QPushButton:hover { background-color: #462b2b; }
-            QPushButton:pressed, QPushButton[controllerActive="true"] {
-                background-color: #612f30;
-                border-color: #a05252;
-            }
-        """)
+        set_button_variant(self.estop_btn, "danger", compact=True)
         self.estop_btn.pressed.connect(self._on_estop)
         self.estop_btn.released.connect(
             lambda: self.set_input_action(
@@ -311,28 +292,15 @@ class MotionControlWidget(QWidget):
 
     @staticmethod
     def _set_controller_active(button: QPushButton, active: bool):
-        button.setProperty("controllerActive", "true" if active else "false")
-        button.style().unpolish(button)
-        button.style().polish(button)
-        button.update()
+        set_visual_state(button, "controllerActive", "true" if active else "false")
 
     def _update_motor_style(self):
         if self.motor_enabled:
             self.motor_toggle.setText("ON")
-            self.motor_toggle.setStyleSheet(
-                "QPushButton { background-color: #287c70; color: #ffffff; "
-                "font-weight: bold; border: 1px solid #369889; "
-                "border-radius: 5px; padding: 0 6px; } "
-                "QPushButton:hover { background-color: #329586; }"
-            )
+            set_button_variant(self.motor_toggle, "active", compact=True)
         else:
             self.motor_toggle.setText("OFF")
-            self.motor_toggle.setStyleSheet(
-                "QPushButton { background-color: #252a2b; color: #aeb8b8; "
-                "font-weight: bold; border: 1px solid #41494b; "
-                "border-radius: 5px; padding: 0 6px; } "
-                "QPushButton:hover { background-color: #2d3435; }"
-            )
+            set_button_variant(self.motor_toggle, "secondary", compact=True)
 
     def _on_estop(self):
         self.set_input_action("emergency_stop", self._panel_source, True)

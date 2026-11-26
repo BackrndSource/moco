@@ -5,6 +5,7 @@ import sys
 import argparse
 import logging
 from PyQt5.QtWidgets import QApplication
+from ui.theme import apply_theme
 
 # Configure logging
 logging.basicConfig(
@@ -26,6 +27,7 @@ def run(args):
     app.setOrganizationName("BackrndSource")
     app.setApplicationName("CRL-200S Robot Motion Control")
     app.setStyle("Fusion")
+    apply_theme(app)
 
     try:
         window = MainWindow(

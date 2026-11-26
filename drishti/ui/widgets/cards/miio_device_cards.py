@@ -6,6 +6,14 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from ui.widgets.cards.abstract_card_list import AbstractCardList, CardSelectionMode
+from ui.theme.metrics import (
+    CARD_MARGINS,
+    DISCOVERY_CARD_ICON_SIZE,
+    SPACE_MD,
+    SPACE_TIGHT,
+    ZERO_MARGINS,
+)
+from ui.theme.layouts import ALIGN_CENTER
 
 
 @dataclass(frozen=True)
@@ -27,48 +35,27 @@ class MiioDeviceCard(QPushButton):
         self.setMinimumHeight(70)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet("""
-            QPushButton#miioDeviceCard {
-                text-align: left;
-                background-color: #202526;
-                border: 1px solid #3a4042;
-                border-radius: 10px;
-                padding: 6px;
-            }
-            QPushButton#miioDeviceCard:hover {
-                background-color: #272e2f;
-                border-color: #53605f;
-            }
-            QPushButton#miioDeviceCard[selected="true"] {
-                background-color: #203a36;
-                border: 1px solid #329586;
-            }
-        """)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(10)
+        layout.setContentsMargins(*CARD_MARGINS)
+        layout.setSpacing(SPACE_MD)
 
         icon = QLabel("R")
-        icon.setFixedSize(54, 54)
-        icon.setAlignment(Qt.AlignCenter)
-        icon.setStyleSheet(
-            "background-color: #293c3a; color: #8ed0c4;"
-            "border: 1px solid #3b625b; border-radius: 11px;"
-            "font-size: 20px; font-weight: 700;"
-        )
+        icon.setFixedSize(*DISCOVERY_CARD_ICON_SIZE)
+        icon.setAlignment(ALIGN_CENTER)
+        icon.setProperty("visualRole", "cardIcon")
         layout.addWidget(icon)
 
         details = QVBoxLayout()
-        details.setContentsMargins(0, 0, 0, 0)
-        details.setSpacing(1)
+        details.setContentsMargins(*ZERO_MARGINS)
+        details.setSpacing(SPACE_TIGHT)
         address = QLabel(item.address)
-        address.setStyleSheet("font-size: 14px; font-weight: 700; color: #f0f3f3;")
+        address.setProperty("visualRole", "cardTitle")
         details.addWidget(address)
         metadata_id = QLabel(f"Device ID: {item.device_id}")
-        metadata_id.setStyleSheet("font-size: 11px; color: #aeb8b8;")
+        metadata_id.setProperty("visualRole", "cardDetail")
         details.addWidget(metadata_id)
         metadata_ts = QLabel(f"Timestamp: {item.timestamp}")
-        metadata_ts.setStyleSheet("font-size: 11px; color: #aeb8b8;")
+        metadata_ts.setProperty("visualRole", "cardDetail")
         details.addWidget(metadata_ts)
         layout.addLayout(details, 1)
 

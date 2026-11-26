@@ -14,6 +14,16 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.widgets.cards.abstract_card_list import AbstractCardList, CardSelectionMode
+from ui.theme.layouts import ALIGN_CENTER, ALIGN_RIGHT_CENTER, configure_layout
+from ui.theme.metrics import (
+    COMPACT_CARD_MARGINS,
+    CONTROLLER_CARD_IMAGE_PIXMAP_SIZE,
+    CONTROLLER_CARD_IMAGE_SIZE,
+    SPACE_CARD,
+    SPACE_MD,
+    SPACE_SM,
+    ZERO_MARGINS,
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +36,7 @@ class ControllerCardItem:
     image_path: str | Path | None = None
     details: tuple[str, ...] = ()
     status: str | None = None
-    status_color: str = "#71d1a3"
+    status_tone: str = "success"
     tooltip: str = ""
     detail_tooltips: tuple[str, ...] = ()
 
@@ -42,50 +52,34 @@ class ControllerCard(QPushButton):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(item.tooltip)
-        self.setStyleSheet("""
-            QPushButton#controllerCard {
-                text-align: left;
-                background-color: #202526;
-                border: 1px solid #3a4042;
-                border-radius: 9px;
-                padding: 6px;
-            }
-            QPushButton#controllerCard:hover {
-                background-color: #272e2f;
-                border-color: #53605f;
-            }
-            QPushButton#controllerCard[selected="true"] {
-                background-color: #203a36;
-                border: 1px solid #329586;
-            }
-        """)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setSpacing(11)
+        layout.setContentsMargins(*COMPACT_CARD_MARGINS)
+        layout.setSpacing(SPACE_MD)
 
         if item.image_path:
             image = QLabel()
-            image.setFixedSize(66, 66)
-            image.setAlignment(Qt.AlignCenter)
-            image.setStyleSheet(
-                "background-color: #303738; border-radius: 6px; padding: 2px;"
-            )
+            image.setFixedSize(*CONTROLLER_CARD_IMAGE_SIZE)
+            image.setAlignment(ALIGN_CENTER)
+            image.setProperty("visualRole", "controllerCardImage")
             pixmap = QPixmap(str(item.image_path))
             if not pixmap.isNull():
                 image.setPixmap(
-                    pixmap.scaled(62, 62, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    pixmap.scaled(
+                        *CONTROLLER_CARD_IMAGE_PIXMAP_SIZE,
+                        Qt.KeepAspectRatio,
+                        Qt.SmoothTransformation,
+                    )
                 )
             layout.addWidget(image)
 
         content = QVBoxLayout()
-        content.setContentsMargins(0, 0, 0, 0)
-        content.setSpacing(5)
+        configure_layout(content, margins=ZERO_MARGINS, spacing=SPACE_SM)
         heading = QHBoxLayout()
-        heading.setSpacing(8)
+        heading.setSpacing(SPACE_CARD)
 
         title = QLabel(item.title)
-        title.setStyleSheet("font-size: 13px; font-weight: 700; color: #f0f3f3;")
+        title.setProperty("visualRole", "cardTitle")
         title.setToolTip(item.tooltip)
         title.setMinimumWidth(0)
         title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -93,30 +87,30 @@ class ControllerCard(QPushButton):
 
         if item.status:
             status = QLabel(item.status)
-            status.setStyleSheet(
-                f"color: {item.status_color}; font-size: 10px; font-weight: 600;"
-            )
-            heading.addWidget(status, 0, Qt.AlignRight | Qt.AlignVCenter)
+            status.setProperty("visualRole", "controllerStatus")
+            status.setProperty("statusState", item.status_tone)
+            heading.addWidget(status, 0, ALIGN_RIGHT_CENTER)
         content.addLayout(heading)
 
         if item.subtitle:
             subtitle = QLabel(item.subtitle)
-            subtitle.setStyleSheet("color: #a6afaf; font-size: 10px;")
+            subtitle.setProperty("visualRole", "cardSubtitle")
             subtitle.setMinimumWidth(0)
             subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             content.addWidget(subtitle)
 
         if item.details:
             details = QHBoxLayout()
-            details.setSpacing(7)
+            details.setSpacing(SPACE_SM)
             for index, detail_text in enumerate(item.details):
                 if index:
                     separator = QLabel("·")
-                    separator.setStyleSheet("color: #64706f; font-size: 12px;")
+                    separator.setProperty("visualRole", "cardSeparator")
                     details.addWidget(separator)
                 detail = QLabel(detail_text)
-                detail_color = "#8ed0c4" if index == 0 else "#a6afaf"
-                detail.setStyleSheet(f"color: {detail_color}; font-size: 11px;")
+                detail.setProperty(
+                    "visualRole", "cardHighlight" if index == 0 else "cardDetail"
+                )
                 if index < len(item.detail_tooltips):
                     detail.setToolTip(item.detail_tooltips[index])
                 details.addWidget(detail)

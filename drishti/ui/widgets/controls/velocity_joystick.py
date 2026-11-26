@@ -4,6 +4,8 @@ from PyQt5.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import QSizePolicy, QWidget
 
+from ui.theme.palette import PALETTE
+
 
 class VelocityJoystick(QWidget):
     """Two-axis joystick that emits normalized linear and angular input."""
@@ -50,10 +52,10 @@ class VelocityJoystick(QWidget):
         track_radius = self._track_radius()
         travel_radius = self._travel_radius()
 
-        painter.setPen(QColor("#777"))
-        painter.setBrush(QColor("#333"))
+        painter.setPen(QColor(PALETTE["joystick_track_border"]))
+        painter.setBrush(QColor(PALETTE["joystick_track"]))
         painter.drawEllipse(center, track_radius, track_radius)
-        painter.setPen(QColor("#555"))
+        painter.setPen(QColor(PALETTE["joystick_axis"]))
         painter.drawLine(
             QPointF(center.x() - track_radius, center.y()),
             QPointF(center.x() + track_radius, center.y()),
@@ -68,8 +70,8 @@ class VelocityJoystick(QWidget):
             center.y() - self._y * travel_radius,
         )
         thumb_radius = self._thumb_radius()
-        painter.setPen(QColor("#63b8aa"))
-        painter.setBrush(QColor("#329586"))
+        painter.setPen(QColor(PALETTE["joystick_thumb_border"]))
+        painter.setBrush(QColor(PALETTE["accent"]))
         painter.drawEllipse(thumb, thumb_radius, thumb_radius)
 
     def mousePressEvent(self, event):

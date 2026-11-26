@@ -26,6 +26,7 @@ from core.robots.manager import RobotManager
 from core.robots.models import Robot
 from ui.widgets.cards.lan_device_cards import LanDeviceCardList, LanDeviceItem
 from ui.tabs.base import BaseTab
+from ui.theme.metrics import SPACE_MD
 
 
 class LanDiscoveryTab(BaseTab):
@@ -54,7 +55,6 @@ class LanDiscoveryTab(BaseTab):
         content_layout = self.content_layout
 
         # title = QLabel("Descubrimiento de robots")
-        # title.setStyleSheet("font-size: 22px; font-weight: bold;")
         # layout.addWidget(title)
 
         # description = QLabel(
@@ -66,9 +66,9 @@ class LanDiscoveryTab(BaseTab):
 
         settings_group = QGroupBox("Escaneo de red")
         settings_layout = QVBoxLayout(settings_group)
-        settings_layout.setSpacing(10)
+        settings_layout.setSpacing(SPACE_MD)
         self.network_info_label = QLabel("Detectando IP local y red...")
-        self.network_info_label.setStyleSheet("font-weight: bold;")
+        self.network_info_label.setProperty("visualRole", "networkInfo")
 
         controls_layout = QHBoxLayout()
         controls_layout.addWidget(QLabel("Red IPv4:"))
@@ -95,7 +95,7 @@ class LanDiscoveryTab(BaseTab):
 
         results_group = QGroupBox("Dispositivos encontrados")
         results_layout = QVBoxLayout(results_group)
-        results_layout.setSpacing(10)
+        results_layout.setSpacing(SPACE_MD)
         self.status_label.setText("Preparando detección de red...")
 
         self.results_cards = LanDeviceCardList(self.port)

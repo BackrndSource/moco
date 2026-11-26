@@ -2,8 +2,9 @@
 
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
+from ui.theme.layouts import configure_layout
+from ui.theme.metrics import CONTENT_MARGINS, SPACE_MD, SPACE_NONE, ZERO_MARGINS
 from ui.widgets.common.status_bar import StatusBar
-from ui.widgets.common.theme import DARK_WIDGET_STYLESHEET
 
 
 class BaseTab(QWidget):
@@ -11,16 +12,17 @@ class BaseTab(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(DARK_WIDGET_STYLESHEET)
 
         self.layout = QVBoxLayout(self)
-        self.layout.setContentsMargins(0, 0, 0, 0)
-        self.layout.setSpacing(0)
+        configure_layout(self.layout, margins=ZERO_MARGINS, spacing=SPACE_NONE)
 
         self.content = QWidget(self)
         self.content_layout = QVBoxLayout(self.content)
-        self.content_layout.setContentsMargins(22, 18, 22, 10)
-        self.content_layout.setSpacing(10)
+        configure_layout(
+            self.content_layout,
+            margins=CONTENT_MARGINS,
+            spacing=SPACE_MD,
+        )
         self.layout.addWidget(self.content, 1)
 
         self.status_bar = StatusBar(self)

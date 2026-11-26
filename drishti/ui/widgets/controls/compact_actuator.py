@@ -3,8 +3,16 @@
 from PyQt5.QtCore import pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ui.widgets.common.theme import set_button_variant
+from ui.theme import set_button_variant
 from ui.widgets.controls.value_slider import ValueSlider
+from ui.theme.metrics import (
+    ACTUATOR_LABEL_WIDTH,
+    ACTUATOR_SLIDER_MIN_WIDTH,
+    ACTUATOR_TOGGLE_WIDTH,
+    SPACE_CARD,
+    SPACE_SM,
+    ZERO_MARGINS,
+)
 
 
 class MiniActuator(QWidget):
@@ -21,16 +29,16 @@ class MiniActuator(QWidget):
 
     def _setup_ui(self, label: str):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_CARD)
 
         self._label = QLabel(label)
-        self._label.setMinimumWidth(74)
+        self._label.setMinimumWidth(ACTUATOR_LABEL_WIDTH)
         layout.addWidget(self._label)
 
         self._toggle_button = QPushButton("OFF")
         self._toggle_button.setCheckable(True)
-        self._toggle_button.setFixedWidth(52)
+        self._toggle_button.setFixedWidth(ACTUATOR_TOGGLE_WIDTH)
         self._toggle_button.clicked.connect(self._on_toggle)
         layout.addWidget(self._toggle_button)
 
@@ -43,7 +51,7 @@ class MiniActuator(QWidget):
             tick_interval=0,
             suffix="%",
         )
-        self._speed_slider.setMinimumWidth(90)
+        self._speed_slider.setMinimumWidth(ACTUATOR_SLIDER_MIN_WIDTH)
         self._speed_slider.value_changed.connect(self._on_speed_changed)
         layout.addWidget(self._speed_slider, 1)
         self._update_toggle_style()
@@ -106,8 +114,8 @@ class CompactActuatorRow(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_SM)
 
         self.vacuum = MiniActuator("vacuum", "Aspirador")
         self.side_brush = MiniActuator("side_brush", "Cepillo lateral")

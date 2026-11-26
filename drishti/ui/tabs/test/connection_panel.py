@@ -11,6 +11,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ui.theme.layouts import configure_layout
+from ui.theme.metrics import SPACE_MD, ZERO_MARGINS
+
 
 class ConnectionPanel(QWidget):
     """Present robot connection settings beside the active controller choice."""
@@ -18,8 +21,7 @@ class ConnectionPanel(QWidget):
     def __init__(self, port: int, parent=None):
         super().__init__(parent)
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
+        configure_layout(row, margins=ZERO_MARGINS, spacing=SPACE_MD)
 
         robot_group = QGroupBox("Conexión del robot", self)
         robot_layout = QVBoxLayout(robot_group)

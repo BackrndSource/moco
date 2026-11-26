@@ -13,6 +13,9 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ui.theme.metrics import CARD_LIST_GAP, CARD_LIST_MARGINS, ZERO_MARGINS
+from ui.theme.layouts import configure_layout
+
 
 class CardSelectionMode(str, Enum):
     """Selection modes supported by :class:`AbstractCardList`."""
@@ -69,17 +72,18 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self._selected_keys: set[str] = set()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        configure_layout(layout, margins=ZERO_MARGINS)
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll_area.setStyleSheet("QScrollArea { border: none; }")
 
         self._container = QWidget()
         self._cards_layout = QGridLayout(self._container)
-        self._cards_layout.setContentsMargins(0, 2, 0, 2)
-        self._cards_layout.setHorizontalSpacing(8)
-        self._cards_layout.setVerticalSpacing(8)
+        configure_layout(
+            self._cards_layout,
+            margins=CARD_LIST_MARGINS,
+            spacing=CARD_LIST_GAP,
+        )
         for column in range(column_count):
             self._cards_layout.setColumnStretch(column, 1)
         self._empty_label = QLabel(empty_message)

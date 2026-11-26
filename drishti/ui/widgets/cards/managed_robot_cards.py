@@ -24,6 +24,25 @@ from core.robots.models import Robot, RobotRuntimeState
 from ui.widgets.cards.abstract_card_list import AbstractCardList, CardSelectionMode
 from ui.widgets.common.battery_indicator import BatteryIndicator
 from ui.widgets.controls.motion_control import MotionControlWidget
+from ui.theme import set_status_state
+from ui.theme.layouts import ALIGN_CENTER, ALIGN_TOP, ALIGN_RIGHT, configure_layout
+from ui.theme.metrics import (
+    CONTROLLER_ASSIGNMENT_MARGINS,
+    CONTROLLER_LIST_MIN_WIDTH,
+    MANAGED_CARD_MARGINS,
+    MANAGED_MOTION_BUTTON_HEIGHT,
+    MANAGED_MOTION_PANEL_WIDTH,
+    MOTION_JOYSTICK_SIZE,
+    ROBOT_CONNECTION_LABEL_SIZE,
+    ROBOT_REMOVE_BUTTON_SIZE,
+    SPACE_CARD,
+    SPACE_MD,
+    SPACE_NONE,
+    SPACE_SM,
+    SPACE_TIGHT,
+    SPACE_XS,
+    ZERO_MARGINS,
+)
 
 
 class ManagedRobotCard(QFrame):
@@ -47,70 +66,27 @@ class ManagedRobotCard(QFrame):
         self.setLineWidth(1)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setStyleSheet("""
-            QFrame#managedRobotCard {
-                background-color: #202526;
-                border: 1px solid #53605f;
-                border-radius: 8px;
-            }
-            QLabel { color: #e6e8e8; background: transparent; }
-            QCheckBox#controllerAssignmentCard {
-                background-color: #191c1d;
-                color: #d7dede;
-                border: 1px solid #3a4042;
-                border-radius: 5px;
-                padding: 0;
-                spacing: 5px;
-                font-size: 11px;
-            }
-            QCheckBox#controllerAssignmentCard:hover {
-                background-color: #272e2f;
-                border-color: #53605f;
-            }
-            QCheckBox#controllerAssignmentCard:checked {
-                background-color: #203a36;
-                border-color: #329586;
-            }
-            QCheckBox#controllerAssignmentCard::indicator {
-                width: 0px;
-                height: 0px;
-                image: none;
-                border: none;
-            }
-            QPushButton#removeRobotButton {
-                background: #252a2b;
-                color: #aeb8b8;
-                border: 1px solid #41494b;
-                border-radius: 5px;
-                padding: 0;
-                font-size: 15px;
-            }
-            QPushButton#removeRobotButton:hover {
-                background: #3b2525;
-                color: #f3c1c1;
-                border-color: #704242;
-            }
-        """)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(*MANAGED_CARD_MARGINS)
+        layout.setSpacing(SPACE_XS)
 
         header = QHBoxLayout()
-        header.setSpacing(8)
+        header.setSpacing(SPACE_CARD)
         address = QLabel(robot.ip)
-        address.setStyleSheet("font-size: 14px; font-weight: 700;")
+        address.setProperty("visualRole", "cardTitle")
         header.addWidget(address)
         self.ip_label = address
 
         self.connection_label = QLabel()
-        self.connection_label.setAlignment(Qt.AlignCenter)
-        self.connection_label.setMinimumWidth(86)
-        self.connection_label.setFixedHeight(18)
+        self.connection_label.setProperty("visualRole", "robotConnection")
+        self.connection_label.setAlignment(ALIGN_CENTER)
+        self.connection_label.setMinimumWidth(ROBOT_CONNECTION_LABEL_SIZE[0])
+        self.connection_label.setFixedHeight(ROBOT_CONNECTION_LABEL_SIZE[1])
         header.addWidget(self.connection_label)
         header.addStretch(1)
         self.battery_unknown_label = QLabel("Batería: sin datos")
-        self.battery_unknown_label.setStyleSheet("color: #aeb8b8;")
+        self.battery_unknown_label.setObjectName("batteryUnknownLabel")
         header.addWidget(self.battery_unknown_label)
         self.battery_indicator = BatteryIndicator(compact=True)
         self.battery_indicator.hide()
@@ -118,7 +94,7 @@ class ManagedRobotCard(QFrame):
 
         self.remove_button = QPushButton("×")
         self.remove_button.setObjectName("removeRobotButton")
-        self.remove_button.setFixedSize(25, 25)
+        self.remove_button.setFixedSize(*ROBOT_REMOVE_BUTTON_SIZE)
         self.remove_button.setToolTip("Quitar robot del manager")
         self.remove_button.setAccessibleName("Quitar robot del manager")
         self.remove_button.clicked.connect(self._confirm_remove_robot)
@@ -128,28 +104,31 @@ class ManagedRobotCard(QFrame):
         controller_panel = QWidget()
         controller_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         controller_layout = QVBoxLayout(controller_panel)
-        controller_layout.setContentsMargins(0, 0, 0, 0)
-        controller_layout.setSpacing(0)
+        configure_layout(
+            controller_layout,
+            margins=ZERO_MARGINS,
+            spacing=SPACE_NONE,
+        )
         self.controller_grid_widget = QWidget()
         self.controller_grid = QGridLayout(self.controller_grid_widget)
-        self.controller_grid.setContentsMargins(0, 0, 0, 0)
-        self.controller_grid.setHorizontalSpacing(5)
-        self.controller_grid.setVerticalSpacing(3)
+        self.controller_grid.setContentsMargins(*ZERO_MARGINS)
+        self.controller_grid.setHorizontalSpacing(SPACE_XS)
+        self.controller_grid.setVerticalSpacing(SPACE_TIGHT)
         self.controller_grid.setColumnStretch(0, 1)
-        self.controller_grid.setAlignment(Qt.AlignTop)
-        controller_layout.addWidget(self.controller_grid_widget, 1, Qt.AlignTop)
+        self.controller_grid.setAlignment(ALIGN_TOP)
+        controller_layout.addWidget(self.controller_grid_widget, 1, ALIGN_TOP)
 
         self.motion_control = MotionControlWidget(
             logic=robot_manager.get_motion_logic(robot.ip),
-            joystick_size=96,
-            button_height=24,
+            joystick_size=MOTION_JOYSTICK_SIZE,
+            button_height=MANAGED_MOTION_BUTTON_HEIGHT,
         )
-        self.motion_control.setFixedWidth(242)
+        self.motion_control.setFixedWidth(MANAGED_MOTION_PANEL_WIDTH)
 
         controls_row = QHBoxLayout()
-        controls_row.setSpacing(10)
-        controls_row.addWidget(controller_panel, 1, Qt.AlignTop)
-        controls_row.addWidget(self.motion_control, 0, Qt.AlignTop)
+        controls_row.setSpacing(SPACE_MD)
+        controls_row.addWidget(controller_panel, 1, ALIGN_TOP)
+        controls_row.addWidget(self.motion_control, 0, ALIGN_TOP)
         layout.addLayout(controls_row)
 
         robot_manager.robot_state_changed.connect(self._on_robot_state_changed)
@@ -314,17 +293,13 @@ class ManagedRobotCard(QFrame):
             checkbox.blockSignals(False)
 
     def _set_connection_status(self, text: str, state: str):
-        colors = {
-            "connecting": ("#302d1f", "#e2c56e"),
-            "connected": ("#20382c", "#83d6a0"),
-            "disconnected": ("#3b2525", "#e59b9b"),
-        }
-        background, foreground = colors.get(state, colors["disconnected"])
+        status_state = {
+            "connecting": "warning",
+            "connected": "success",
+            "disconnected": "error",
+        }.get(state, "error")
         self.connection_label.setText(text)
-        self.connection_label.setStyleSheet(
-            f"background-color: {background}; color: {foreground}; "
-            "border-radius: 5px; font-size: 10px; font-weight: 600;"
-        )
+        set_status_state(self.connection_label, status_state)
 
 
 class ControllerAssignmentCheckBox(QCheckBox):
@@ -335,14 +310,12 @@ class ControllerAssignmentCheckBox(QCheckBox):
         self.setAccessibleName(label)
         self.setText("")
         self.label = QLabel(label, self)
-        self.label.setAlignment(Qt.AlignCenter)
+        self.label.setProperty("visualRole", "controllerAssignmentLabel")
+        self.label.setAlignment(ALIGN_CENTER)
         self.label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.label.setStyleSheet(
-            "color: #d7dede; background: transparent; font-size: 11px;"
-        )
         self.setMinimumHeight(28)
         label_layout = QHBoxLayout(self)
-        label_layout.setContentsMargins(8, 7, 8, 7)
+        label_layout.setContentsMargins(*CONTROLLER_ASSIGNMENT_MARGINS)
         label_layout.addStretch(1)
         label_layout.addWidget(self.label)
         label_layout.addStretch(1)
@@ -363,8 +336,8 @@ class ManagedRobotCardList(AbstractCardList[Robot]):
         )
         self.robot_manager = robot_manager
         self.controller_manager = controller_manager
-        self._cards_layout.setHorizontalSpacing(6)
-        self._cards_layout.setVerticalSpacing(6)
+        self._cards_layout.setHorizontalSpacing(SPACE_SM)
+        self._cards_layout.setVerticalSpacing(SPACE_SM)
         self.cards = self._cards
 
     def set_robots(self, robots):

@@ -9,7 +9,17 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from ui.widgets.common.theme import set_button_variant
+from ui.theme import set_button_variant
+from ui.theme.metrics import (
+    LED_SEND_BUTTON_WIDTH,
+    LED_SPINBOX_WIDTH,
+    LIDAR_TOGGLE_WIDTH,
+    POWER_ROW_LABEL_WIDTH,
+    SPACE_CARD,
+    SPACE_SM,
+    SPACE_XS,
+    ZERO_MARGINS,
+)
 
 
 class LidarControl(QWidget):
@@ -24,16 +34,16 @@ class LidarControl(QWidget):
 
     def _setup_ui(self):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_CARD)
 
         title = QLabel("Lidar")
-        title.setStyleSheet("color: #aeb8b8;")
+        title.setProperty("visualRole", "mutedLabel")
         layout.addWidget(title)
 
         self.toggle_btn = QPushButton("OFF")
         self.toggle_btn.setCheckable(True)
-        self.toggle_btn.setFixedWidth(45)
+        self.toggle_btn.setFixedWidth(LIDAR_TOGGLE_WIDTH)
         set_button_variant(self.toggle_btn, "secondary", compact=True)
         self.toggle_btn.clicked.connect(self._on_toggle)
         self._update_toggle_style()
@@ -71,21 +81,21 @@ class LEDControl(QWidget):
 
     def _setup_ui(self):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_CARD)
 
         title = QLabel("LED")
-        title.setStyleSheet("color: #aeb8b8;")
+        title.setProperty("visualRole", "mutedLabel")
         layout.addWidget(title)
 
         self.spinbox = QSpinBox()
         self.spinbox.setRange(0, 20)
-        self.spinbox.setFixedWidth(50)
+        self.spinbox.setFixedWidth(LED_SPINBOX_WIDTH)
         self.spinbox.setFocusPolicy(Qt.ClickFocus)
         layout.addWidget(self.spinbox)
 
         self.send_btn = QPushButton("Set")
-        self.send_btn.setFixedWidth(35)
+        self.send_btn.setFixedWidth(LED_SEND_BUTTON_WIDTH)
         set_button_variant(self.send_btn, "secondary", compact=True)
         self.send_btn.clicked.connect(
             lambda: self.command_changed.emit(self.spinbox.value())
@@ -93,7 +103,7 @@ class LEDControl(QWidget):
         layout.addWidget(self.send_btn)
 
         hint = QLabel("0=Off 1=Blue 7=Red")
-        hint.setStyleSheet("color: #aeb8b8; font-size: 9px;")
+        hint.setProperty("visualRole", "hint")
         layout.addWidget(hint)
 
         layout.addStretch()
@@ -109,14 +119,15 @@ class PowerControl(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setContentsMargins(*ZERO_MARGINS)
+        layout.setSpacing(SPACE_XS)
 
         # MCU row
         mcu_row = QHBoxLayout()
+        mcu_row.setSpacing(SPACE_SM)
         mcu_label = QLabel("MCU")
-        mcu_label.setStyleSheet("color: #aeb8b8;")
-        mcu_label.setFixedWidth(45)
+        mcu_label.setProperty("visualRole", "mutedLabel")
+        mcu_label.setFixedWidth(POWER_ROW_LABEL_WIDTH)
         mcu_row.addWidget(mcu_label)
 
         mcu_wake = QPushButton("Wake")
@@ -138,9 +149,10 @@ class PowerControl(QWidget):
 
         # Charger row
         charger_row = QHBoxLayout()
+        charger_row.setSpacing(SPACE_SM)
         charger_label = QLabel("Charger")
-        charger_label.setStyleSheet("color: #aeb8b8;")
-        charger_label.setFixedWidth(45)
+        charger_label.setProperty("visualRole", "mutedLabel")
+        charger_label.setFixedWidth(POWER_ROW_LABEL_WIDTH)
         charger_row.addWidget(charger_label)
 
         charger_on = QPushButton("ON")
@@ -158,9 +170,10 @@ class PowerControl(QWidget):
 
         # Board row
         board_row = QHBoxLayout()
+        board_row.setSpacing(SPACE_SM)
         board_label = QLabel("Board")
-        board_label.setStyleSheet("color: #aeb8b8;")
-        board_label.setFixedWidth(45)
+        board_label.setProperty("visualRole", "mutedLabel")
+        board_label.setFixedWidth(POWER_ROW_LABEL_WIDTH)
         board_row.addWidget(board_label)
 
         board_on = QPushButton("ON")
@@ -182,7 +195,7 @@ class PowerControl(QWidget):
 
         # Warning
         warn = QLabel("OFF/Restart terminates daemon!")
-        warn.setStyleSheet("color: #ff8585; font-size: 9px;")
+        warn.setProperty("visualRole", "warning")
         layout.addWidget(warn)
 
     def _send(self, component_id: str, action_type: str):

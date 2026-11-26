@@ -74,7 +74,6 @@ Keyboard assignments are shared system-keyboard mappings. Joystick button and ha
 ```text
 drishti/
 ├── app.py
-├── drishti.png
 ├── requirements.txt
 ├── proto/
 │   └── sangamio_pb2.py
