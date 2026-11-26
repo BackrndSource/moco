@@ -58,7 +58,7 @@ class ValueSlider(QWidget):
 
         if label:
             title = QLabel(label)
-            title.setStyleSheet("color: #aaa; font-size: 10px;")
+            title.setStyleSheet("color: #aeb8b8; font-size: 10px;")
             layout.addWidget(title)
 
         self._slider = QSlider(Qt.Horizontal)

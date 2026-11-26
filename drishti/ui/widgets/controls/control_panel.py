@@ -58,8 +58,9 @@ class ControlPanel(QWidget):
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setStyleSheet("""
             QScrollArea { border: none; background-color: transparent; }
-            QScrollBar:vertical { background-color: #3a3a3a; width: 8px; }
-            QScrollBar::handle:vertical { background-color: #555; border-radius: 4px; min-height: 20px; }
+            QScrollBar:vertical { background-color: #181a1b; width: 8px; }
+            QScrollBar::handle:vertical { background-color: #3a4042; border-radius: 4px; min-height: 20px; }
+            QScrollBar::handle:vertical:hover { background-color: #596162; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         """)
 

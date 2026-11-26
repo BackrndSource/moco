@@ -26,6 +26,7 @@ from .robot_3d_geometry import (
     rotate_wheel_x,
 )
 from ui.widgets.common.battery_indicator import BatteryIndicator
+from ui.widgets.common.theme import set_button_variant
 
 
 # Color palette (RGBA, 0.0-1.0)
@@ -202,7 +203,7 @@ class Robot3DView(QWidget):
         # OpenGL widget (full size)
         self.gl_widget = gl.GLViewWidget()
         self.gl_widget.setCameraPosition(**CAMERA_PRESETS['iso'])
-        self.gl_widget.setBackgroundColor('#1a1a1a')
+        self.gl_widget.setBackgroundColor("#181a1b")
         layout.addWidget(self.gl_widget, 1)
 
         # View controls overlay (top-left)
@@ -217,37 +218,29 @@ class Robot3DView(QWidget):
     def _create_view_overlay(self):
         """Create floating view control buttons."""
         self.view_overlay = QWidget(self.gl_widget)
+        self.view_overlay.setObjectName("robotViewOverlay")
         self.view_overlay.setStyleSheet("""
-            background-color: rgba(45, 45, 45, 180);
-            border-radius: 8px;
+            QWidget#robotViewOverlay {
+                background-color: rgba(34, 37, 38, 235);
+                border: 1px solid #3a4042;
+                border-radius: 8px;
+            }
         """)
-        self.view_overlay.setFixedSize(80, 160)
+        self.view_overlay.setFixedSize(96, 172)
         self.view_overlay.move(10, 10)
 
         layout = QVBoxLayout(self.view_overlay)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(5)
 
-        title = QLabel("View")
-        title.setStyleSheet("color: #ddd; font-weight: bold; background: transparent;")
+        title = QLabel("Vista")
+        title.setStyleSheet("color: #e6e8e8; font-weight: bold; background: transparent;")
         title.setAlignment(Qt.AlignCenter)
         layout.addWidget(title)
 
-        btn_style = """
-            QPushButton {
-                background: #555;
-                color: white;
-                border: none;
-                padding: 5px;
-                border-radius: 3px;
-            }
-            QPushButton:hover { background: #666; }
-            QPushButton:pressed { background: #444; }
-        """
-
         for name in ['Iso', 'Top', 'Front', 'Side']:
             btn = QPushButton(name)
-            btn.setStyleSheet(btn_style)
+            set_button_variant(btn, "secondary", compact=True)
             btn.clicked.connect(lambda _, n=name.lower(): self._set_camera_preset(n))
             layout.addWidget(btn)
 
@@ -260,9 +253,13 @@ class Robot3DView(QWidget):
     def _create_button_overlay(self):
         """Create button counter overlay (shown when buttons are pressed)."""
         self.button_overlay = QWidget(self.gl_widget)
+        self.button_overlay.setObjectName("robotButtonOverlay")
         self.button_overlay.setStyleSheet("""
-            background-color: rgba(45, 45, 45, 200);
-            border-radius: 8px;
+            QWidget#robotButtonOverlay {
+                background-color: rgba(34, 37, 38, 235);
+                border: 1px solid #3a4042;
+                border-radius: 8px;
+            }
         """)
         self.button_overlay.setFixedSize(120, 70)
         self.button_overlay.hide()  # Hidden by default
@@ -271,19 +268,19 @@ class Robot3DView(QWidget):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(4)
 
-        title = QLabel("Button Press")
-        title.setStyleSheet("color: #ddd; font-weight: bold; font-size: 11px; background: transparent;")
+        title = QLabel("Botones")
+        title.setStyleSheet("color: #e6e8e8; font-weight: bold; font-size: 11px; background: transparent;")
         title.setAlignment(Qt.AlignCenter)
         layout.addWidget(title)
 
         # Start button counter
         start_layout = QHBoxLayout()
         start_layout.setSpacing(8)
-        start_label = QLabel("Start:")
-        start_label.setStyleSheet("color: #aaa; font-size: 11px; background: transparent;")
+        start_label = QLabel("Inicio:")
+        start_label.setStyleSheet("color: #aeb8b8; font-size: 11px; background: transparent;")
         start_layout.addWidget(start_label)
         self.start_counter_label = QLabel("0")
-        self.start_counter_label.setStyleSheet("color: #4CAF50; font-size: 14px; font-weight: bold; background: transparent;")
+        self.start_counter_label.setStyleSheet("color: #8ed0c4; font-size: 14px; font-weight: bold; background: transparent;")
         self.start_counter_label.setAlignment(Qt.AlignRight)
         start_layout.addWidget(self.start_counter_label)
         layout.addLayout(start_layout)
@@ -291,11 +288,11 @@ class Robot3DView(QWidget):
         # Home/Dock button counter
         home_layout = QHBoxLayout()
         home_layout.setSpacing(8)
-        home_label = QLabel("Home:")
-        home_label.setStyleSheet("color: #aaa; font-size: 11px; background: transparent;")
+        home_label = QLabel("Base:")
+        home_label.setStyleSheet("color: #aeb8b8; font-size: 11px; background: transparent;")
         home_layout.addWidget(home_label)
         self.home_counter_label = QLabel("0")
-        self.home_counter_label.setStyleSheet("color: #4CAF50; font-size: 14px; font-weight: bold; background: transparent;")
+        self.home_counter_label.setStyleSheet("color: #8ed0c4; font-size: 14px; font-weight: bold; background: transparent;")
         self.home_counter_label.setAlignment(Qt.AlignRight)
         home_layout.addWidget(self.home_counter_label)
         layout.addLayout(home_layout)

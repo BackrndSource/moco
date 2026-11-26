@@ -69,6 +69,32 @@ DARK_WIDGET_STYLESHEET = """
         font-weight: bold;
     }
     QPushButton:hover { background-color: #329586; }
+    QPushButton[variant="secondary"] {
+        background-color: #252a2b;
+        border: 1px solid #3a4042;
+        color: #e6e8e8;
+    }
+    QPushButton[variant="secondary"]:hover { background-color: #2d3435; }
+    QPushButton[variant="secondary"]:pressed { background-color: #285d56; }
+    QPushButton[variant="secondary"]:disabled {
+        background-color: #343a3b;
+        border-color: #454b4d;
+        color: #b0b6b7;
+    }
+    QPushButton[variant="active"] {
+        background-color: #285d56;
+        border: 1px solid #329586;
+        color: #ffffff;
+    }
+    QPushButton[variant="active"]:hover { background-color: #287c70; }
+    QPushButton[variant="danger"] {
+        background-color: #342323;
+        border: 1px solid #613637;
+        color: #f0e6e6;
+    }
+    QPushButton[variant="danger"]:hover { background-color: #462b2b; }
+    QPushButton[variant="danger"]:pressed { background-color: #612f30; }
+    QPushButton[compact="true"] { padding: 4px 8px; }
     QPushButton:disabled {
         background-color: #343a3b;
         border-color: #454b4d;
@@ -111,3 +137,13 @@ DARK_WIDGET_STYLESHEET = """
         border-radius: 3px;
     }
 """
+
+
+def set_button_variant(button, variant: str, compact: bool = False):
+    """Apply a shared application button style variant."""
+    if variant not in {"secondary", "active", "danger"}:
+        raise ValueError(f"Unknown button variant: {variant}")
+    button.setProperty("variant", variant)
+    button.setProperty("compact", "true" if compact else "false")
+    button.style().unpolish(button)
+    button.style().polish(button)

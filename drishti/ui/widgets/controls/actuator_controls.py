@@ -9,6 +9,8 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ui.widgets.common.theme import set_button_variant
+
 
 class LidarControl(QWidget):
     """Widget for toggling lidar power."""
@@ -26,12 +28,13 @@ class LidarControl(QWidget):
         layout.setSpacing(8)
 
         title = QLabel("Lidar")
-        title.setStyleSheet("color: #aaa;")
+        title.setStyleSheet("color: #aeb8b8;")
         layout.addWidget(title)
 
         self.toggle_btn = QPushButton("OFF")
         self.toggle_btn.setCheckable(True)
         self.toggle_btn.setFixedWidth(45)
+        set_button_variant(self.toggle_btn, "secondary", compact=True)
         self.toggle_btn.clicked.connect(self._on_toggle)
         self._update_toggle_style()
         layout.addWidget(self.toggle_btn)
@@ -46,12 +49,10 @@ class LidarControl(QWidget):
     def _update_toggle_style(self):
         if self.enabled:
             self.toggle_btn.setText("ON")
-            self.toggle_btn.setStyleSheet(
-                "background-color: #4CAF50; color: white; font-weight: bold;"
-            )
+            set_button_variant(self.toggle_btn, "active", compact=True)
         else:
             self.toggle_btn.setText("OFF")
-            self.toggle_btn.setStyleSheet("background-color: #555; color: #ccc;")
+            set_button_variant(self.toggle_btn, "secondary", compact=True)
 
     def set_enabled(self, enabled: bool):
         self.enabled = enabled
@@ -74,28 +75,25 @@ class LEDControl(QWidget):
         layout.setSpacing(8)
 
         title = QLabel("LED")
-        title.setStyleSheet("color: #aaa;")
+        title.setStyleSheet("color: #aeb8b8;")
         layout.addWidget(title)
 
         self.spinbox = QSpinBox()
         self.spinbox.setRange(0, 20)
         self.spinbox.setFixedWidth(50)
         self.spinbox.setFocusPolicy(Qt.ClickFocus)
-        self.spinbox.setStyleSheet(
-            "QSpinBox { background-color: #3a3a3a; color: #e0e0e0; border: 1px solid #555; }"
-        )
         layout.addWidget(self.spinbox)
 
         self.send_btn = QPushButton("Set")
         self.send_btn.setFixedWidth(35)
-        self.send_btn.setStyleSheet("background-color: #555; color: #e0e0e0;")
+        set_button_variant(self.send_btn, "secondary", compact=True)
         self.send_btn.clicked.connect(
             lambda: self.command_changed.emit(self.spinbox.value())
         )
         layout.addWidget(self.send_btn)
 
         hint = QLabel("0=Off 1=Blue 7=Red")
-        hint.setStyleSheet("color: #666; font-size: 8px;")
+        hint.setStyleSheet("color: #aeb8b8; font-size: 9px;")
         layout.addWidget(hint)
 
         layout.addStretch()
@@ -114,28 +112,25 @@ class PowerControl(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
 
-        btn_style = "background-color: #555; color: #e0e0e0; padding: 3px 6px;"
-        btn_warn = "background-color: #8B4513; color: #e0e0e0; padding: 3px 6px;"
-
         # MCU row
         mcu_row = QHBoxLayout()
         mcu_label = QLabel("MCU")
-        mcu_label.setStyleSheet("color: #aaa;")
+        mcu_label.setStyleSheet("color: #aeb8b8;")
         mcu_label.setFixedWidth(45)
         mcu_row.addWidget(mcu_label)
 
         mcu_wake = QPushButton("Wake")
-        mcu_wake.setStyleSheet(btn_style)
+        set_button_variant(mcu_wake, "secondary", compact=True)
         mcu_wake.clicked.connect(lambda: self._send("mcu", "Enable"))
         mcu_row.addWidget(mcu_wake)
 
         mcu_sleep = QPushButton("Sleep")
-        mcu_sleep.setStyleSheet(btn_style)
+        set_button_variant(mcu_sleep, "secondary", compact=True)
         mcu_sleep.clicked.connect(lambda: self._send("mcu", "Disable"))
         mcu_row.addWidget(mcu_sleep)
 
         mcu_reset = QPushButton("Rst Err")
-        mcu_reset.setStyleSheet(btn_style)
+        set_button_variant(mcu_reset, "secondary", compact=True)
         mcu_reset.clicked.connect(lambda: self._send("mcu", "Reset"))
         mcu_row.addWidget(mcu_reset)
 
@@ -144,17 +139,17 @@ class PowerControl(QWidget):
         # Charger row
         charger_row = QHBoxLayout()
         charger_label = QLabel("Charger")
-        charger_label.setStyleSheet("color: #aaa;")
+        charger_label.setStyleSheet("color: #aeb8b8;")
         charger_label.setFixedWidth(45)
         charger_row.addWidget(charger_label)
 
         charger_on = QPushButton("ON")
-        charger_on.setStyleSheet(btn_style)
+        set_button_variant(charger_on, "secondary", compact=True)
         charger_on.clicked.connect(lambda: self._send("charger", "Enable"))
         charger_row.addWidget(charger_on)
 
         charger_off = QPushButton("OFF")
-        charger_off.setStyleSheet(btn_style)
+        set_button_variant(charger_off, "secondary", compact=True)
         charger_off.clicked.connect(lambda: self._send("charger", "Disable"))
         charger_row.addWidget(charger_off)
 
@@ -164,22 +159,22 @@ class PowerControl(QWidget):
         # Board row
         board_row = QHBoxLayout()
         board_label = QLabel("Board")
-        board_label.setStyleSheet("color: #aaa;")
+        board_label.setStyleSheet("color: #aeb8b8;")
         board_label.setFixedWidth(45)
         board_row.addWidget(board_label)
 
         board_on = QPushButton("ON")
-        board_on.setStyleSheet(btn_style)
+        set_button_variant(board_on, "secondary", compact=True)
         board_on.clicked.connect(lambda: self._send("main_board", "Enable"))
         board_row.addWidget(board_on)
 
         board_off = QPushButton("OFF")
-        board_off.setStyleSheet(btn_warn)
+        set_button_variant(board_off, "danger", compact=True)
         board_off.clicked.connect(lambda: self._send("main_board", "Disable"))
         board_row.addWidget(board_off)
 
         board_restart = QPushButton("Restart")
-        board_restart.setStyleSheet(btn_warn)
+        set_button_variant(board_restart, "danger", compact=True)
         board_restart.clicked.connect(lambda: self._send("main_board", "Reset"))
         board_row.addWidget(board_restart)
 
@@ -187,7 +182,7 @@ class PowerControl(QWidget):
 
         # Warning
         warn = QLabel("OFF/Restart terminates daemon!")
-        warn.setStyleSheet("color: #ff6b6b; font-size: 8px;")
+        warn.setStyleSheet("color: #ff8585; font-size: 9px;")
         layout.addWidget(warn)
 
     def _send(self, component_id: str, action_type: str):

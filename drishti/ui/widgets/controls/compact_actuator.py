@@ -1,220 +1,129 @@
-"""
-Compact actuator controls for horizontal layout.
-"""
+"""Horizontal actuator rows built from the shared value slider."""
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSlider
-)
+from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from ui.widgets.common.theme import set_button_variant
+from ui.widgets.controls.value_slider import ValueSlider
 
 
 class MiniActuator(QWidget):
-    """
-    Compact single actuator control with toggle + slider.
+    """Control one cleaning actuator with an enable button and speed slider."""
 
-    Stacked vertically: Label, Toggle button, Speed slider
-    Width: ~70px to fit 3 in a row
-    """
-
-    command_changed = pyqtSignal(str, int)  # actuator_id, speed (0-100)
+    command_changed = pyqtSignal(str, int)
 
     def __init__(self, actuator_id: str, label: str, parent=None):
         super().__init__(parent)
         self.actuator_id = actuator_id
         self._enabled = False
         self._speed = 0
-
         self._setup_ui(label)
 
     def _setup_ui(self, label: str):
-        """Set up the widget layout."""
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(2, 2, 2, 2)
-        layout.setSpacing(4)
-        layout.setAlignment(Qt.AlignCenter)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
-        # Label
         self._label = QLabel(label)
-        self._label.setStyleSheet("""
-            color: #aaa;
-            font-size: 9px;
-            background: transparent;
-        """)
-        self._label.setAlignment(Qt.AlignCenter)
+        self._label.setMinimumWidth(74)
         layout.addWidget(self._label)
 
-        # Toggle button
-        self._toggle_btn = QPushButton("OFF")
-        self._toggle_btn.setFixedSize(50, 22)
-        self._toggle_btn.setCheckable(True)
-        self._toggle_btn.clicked.connect(self._on_toggle)
+        self._toggle_button = QPushButton("OFF")
+        self._toggle_button.setCheckable(True)
+        self._toggle_button.setFixedWidth(52)
+        self._toggle_button.clicked.connect(self._on_toggle)
+        layout.addWidget(self._toggle_button)
+
+        self._speed_slider = ValueSlider(
+            minimum=0,
+            maximum=100,
+            initial_value=0,
+            step=1,
+            page_step=10,
+            tick_interval=0,
+            suffix="%",
+        )
+        self._speed_slider.setMinimumWidth(90)
+        self._speed_slider.value_changed.connect(self._on_speed_changed)
+        layout.addWidget(self._speed_slider, 1)
         self._update_toggle_style()
-        layout.addWidget(self._toggle_btn, alignment=Qt.AlignCenter)
 
-        # Speed slider (horizontal)
-        self._slider = QSlider(Qt.Horizontal)
-        self._slider.setRange(0, 4)  # 0%, 25%, 50%, 75%, 100%
-        self._slider.setValue(0)
-        self._slider.setFixedWidth(60)
-        self._slider.setFixedHeight(16)
-        self._slider.setStyleSheet("""
-            QSlider::groove:horizontal {
-                background: #444;
-                height: 6px;
-                border-radius: 3px;
-            }
-            QSlider::handle:horizontal {
-                background: #888;
-                width: 12px;
-                margin: -4px 0;
-                border-radius: 6px;
-            }
-            QSlider::handle:horizontal:hover {
-                background: #aaa;
-            }
-            QSlider::sub-page:horizontal {
-                background: #4CAF50;
-                border-radius: 3px;
-            }
-        """)
-        self._slider.valueChanged.connect(self._on_slider_changed)
-        layout.addWidget(self._slider, alignment=Qt.AlignCenter)
+    def _on_toggle(self, enabled: bool):
+        if enabled and self._speed_slider.value() == 0:
+            self._set_slider_value_silently(100)
+        elif not enabled:
+            self._set_slider_value_silently(0)
 
-        # Speed label
-        self._speed_label = QLabel("0%")
-        self._speed_label.setStyleSheet("""
-            color: #888;
-            font-size: 8px;
-            background: transparent;
-        """)
-        self._speed_label.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self._speed_label)
+        self._enabled = enabled
+        self._speed = self._speed_slider.value() if enabled else 0
+        self._update_toggle_style()
+        self.command_changed.emit(self.actuator_id, self._speed)
+
+    def _on_speed_changed(self, speed: int):
+        self._speed = speed
+        self._enabled = speed > 0
+        self._toggle_button.setChecked(self._enabled)
+        self._update_toggle_style()
+        self.command_changed.emit(self.actuator_id, self._speed)
+
+    def _set_slider_value_silently(self, value: int):
+        signals_blocked = self._speed_slider.blockSignals(True)
+        self._speed_slider.set_value(value)
+        self._speed_slider.blockSignals(signals_blocked)
 
     def _update_toggle_style(self):
-        """Update toggle button appearance based on state."""
-        if self._enabled:
-            self._toggle_btn.setText("ON")
-            self._toggle_btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #4CAF50;
-                    color: white;
-                    border: none;
-                    border-radius: 3px;
-                    font-size: 10px;
-                    font-weight: bold;
-                }
-                QPushButton:hover { background-color: #66BB6A; }
-            """)
-        else:
-            self._toggle_btn.setText("OFF")
-            self._toggle_btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #555;
-                    color: #ccc;
-                    border: none;
-                    border-radius: 3px;
-                    font-size: 10px;
-                }
-                QPushButton:hover { background-color: #666; }
-            """)
-
-    def _on_toggle(self, checked: bool):
-        """Handle toggle button click."""
-        self._enabled = checked
-        self._update_toggle_style()
-
-        if self._enabled:
-            # Turn on at current slider position or 100% if at 0
-            if self._slider.value() == 0:
-                self._slider.setValue(4)  # 100%
-            self._speed = self._slider.value() * 25
-        else:
-            self._speed = 0
-
-        self._speed_label.setText(f"{self._speed}%")
-        self.command_changed.emit(self.actuator_id, self._speed)
-
-    def _on_slider_changed(self, value: int):
-        """Handle slider value change."""
-        self._speed = value * 25
-        self._speed_label.setText(f"{self._speed}%")
-
-        # Auto-enable when slider moves above 0
-        if value > 0 and not self._enabled:
-            self._enabled = True
-            self._toggle_btn.setChecked(True)
-            self._update_toggle_style()
-        # Auto-disable when slider moves to 0
-        elif value == 0 and self._enabled:
-            self._enabled = False
-            self._toggle_btn.setChecked(False)
-            self._update_toggle_style()
-
-        self.command_changed.emit(self.actuator_id, self._speed)
+        self._toggle_button.setText("ON" if self._enabled else "OFF")
+        set_button_variant(
+            self._toggle_button,
+            "active" if self._enabled else "secondary",
+            compact=True,
+        )
 
     def set_state(self, enabled: bool, speed: int = 100):
-        """Set the actuator state programmatically."""
-        self._enabled = enabled
-        self._speed = speed if enabled else 0
-        self._toggle_btn.setChecked(enabled)
-        slider_signals_blocked = self._slider.blockSignals(True)
-        self._slider.setValue(self._speed // 25)
-        self._slider.blockSignals(slider_signals_blocked)
-        self._speed_label.setText(f"{self._speed}%")
+        """Update the displayed state without emitting a command."""
+        speed = max(0, min(100, int(speed)))
+        self._enabled = bool(enabled)
+        self._speed = speed if self._enabled else 0
+        self._set_slider_value_silently(self._speed)
+        self._toggle_button.setChecked(self._enabled)
         self._update_toggle_style()
 
     def is_enabled(self) -> bool:
-        """Return whether the actuator is enabled."""
         return self._enabled
 
     def get_speed(self) -> int:
-        """Return the current speed (0-100)."""
         return self._speed
 
 
 class CompactActuatorRow(QWidget):
-    """
-    Horizontal row of 3 compact actuator controls.
+    """Stack compact horizontal controls for vacuum and brushes."""
 
-    Displays Vacuum, Side Brush, and Main Brush in a single row.
-    """
-
-    command_changed = pyqtSignal(str, int)  # actuator_id, speed
+    command_changed = pyqtSignal(str, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._setup_ui()
 
     def _setup_ui(self):
-        """Set up the widget layout."""
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(8)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
 
-        # Vacuum
-        self.vacuum = MiniActuator("vacuum", "Vacuum")
-        self.vacuum.command_changed.connect(self._forward_command)
-        layout.addWidget(self.vacuum)
-
-        # Side Brush
-        self.side_brush = MiniActuator("side_brush", "Side")
-        self.side_brush.command_changed.connect(self._forward_command)
-        layout.addWidget(self.side_brush)
-
-        # Main Brush
-        self.main_brush = MiniActuator("main_brush", "Main")
-        self.main_brush.command_changed.connect(self._forward_command)
-        layout.addWidget(self.main_brush)
-
-    def _forward_command(self, actuator_id: str, speed: int):
-        """Forward command from child actuators."""
-        self.command_changed.emit(actuator_id, speed)
+        self.vacuum = MiniActuator("vacuum", "Aspirador")
+        self.side_brush = MiniActuator("side_brush", "Cepillo lateral")
+        self.main_brush = MiniActuator("main_brush", "Cepillo principal")
+        for actuator in (self.vacuum, self.side_brush, self.main_brush):
+            actuator.command_changed.connect(self.command_changed)
+            layout.addWidget(actuator)
 
     def set_actuator_state(self, actuator_id: str, enabled: bool, speed: int = 100):
-        """Set state of a specific actuator."""
-        if actuator_id == "vacuum":
-            self.vacuum.set_state(enabled, speed)
-        elif actuator_id == "side_brush":
-            self.side_brush.set_state(enabled, speed)
-        elif actuator_id == "main_brush" or actuator_id == "brush":
-            self.main_brush.set_state(enabled, speed)
+        """Set one actuator's visible state without sending a command."""
+        actuators = {
+            "vacuum": self.vacuum,
+            "side_brush": self.side_brush,
+            "main_brush": self.main_brush,
+            "brush": self.main_brush,
+        }
+        actuator = actuators.get(actuator_id)
+        if actuator is not None:
+            actuator.set_state(enabled, speed)
