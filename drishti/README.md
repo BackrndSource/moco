@@ -14,16 +14,16 @@ SDL2 bindings and native libraries are installed with `PySDL2` and `pysdl2-dll`.
 
 ## Usage
 
-Launch Drishti. Robots are selected from the discovery tabs when needed:
+Launch Drishti from the application directory. Robots are selected from the discovery tabs when needed:
 
 ```bash
-python drishti_ui.py
+python app.py
 ```
 
 The SangamIO port and raw packet logging can be changed from the command line:
 
 ```bash
-python drishti_ui.py --port 5555
+python app.py --port 5555
 ```
 
 Options:
@@ -73,24 +73,33 @@ Keyboard assignments are shared system-keyboard mappings. Joystick button and ha
 
 ```text
 drishti/
-├── drishti_ui.py
+├── app.py
+├── drishti.png
 ├── requirements.txt
 ├── proto/
 │   └── sangamio_pb2.py
+├── core/
+│   ├── controllers/
+│   ├── robots/
+│   ├── network/
+│   │   ├── discovery/
+│   │   └── sangamio/
+│   └── persistence/
 └── ui/
-    ├── controllers/       # SDL2 input, mappings, and configuration storage
-    ├── threads/
-    │   ├── command_sender.py
-    │   ├── telemetry_processor.py
-    │   ├── telemetry_receiver.py
-    │   ├── robot_session.py
-    │   └── discovery_thread.py
-    ├── widgets/           # Robot view, controls, discovery, and mapping UI
-    ├── main_window.py
-    └── drishti_window.py
+    ├── windows/
+    ├── input/
+    ├── tabs/
+    │   ├── test/
+    │   └── controller_settings/
+    ├── widgets/
+    │   ├── cards/
+    │   ├── common/
+    │   ├── controls/
+    │   └── robot_view/
+    └── assets/
 ```
 
-Each `RobotSession` composes an independent TCP `CommandSender` with a UDP `TelemetryReceiver` and `TelemetryProcessor`. The receiver routes packets into a bounded queue; decoding and sensor conversion run separately from command delivery. Lidar point clouds are discarded before conversion to application data.
+`RobotManager` owns per-robot `RobotSession` objects. Each session composes an independent TCP `CommandSender` with the UDP `TelemetryReceiver` and `TelemetryProcessor`. The receiver routes packets into a bounded queue; decoding and sensor conversion run separately from command delivery. UI widgets are grouped by responsibility and the tabs compose those reusable components. Lidar point clouds are discarded before conversion to application data.
 
 ## Troubleshooting
 

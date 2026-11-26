@@ -4,12 +4,13 @@ import ipaddress
 
 from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtGui import QKeyEvent
-from PyQt5.QtWidgets import QGroupBox, QLabel, QVBoxLayout
+from PyQt5.QtWidgets import QGroupBox, QVBoxLayout
 
-from ui.controllers.models import ControllerAction, JoystickController
-from ui.robots import RobotManager
-from ui.widgets.managed_robot_cards import ManagedRobotCardList
+from core.controllers.models import ControllerAction, JoystickController
+from core.robots.manager import RobotManager
+from ui.widgets.cards.managed_robot_cards import ManagedRobotCardList
 from ui.tabs.base import BaseTab
+from ui.input.keyboard_router import KeyboardInputRouter
 
 
 class RobotsTab(BaseTab):
@@ -26,8 +27,12 @@ class RobotsTab(BaseTab):
         super().__init__(parent)
         self.robot_manager = robot_manager
         self.controller_manager = controller_manager
-        self._keyboard_actions_by_key: dict[int, set[ControllerAction]] = {}
-        self._keyboard_action_counts: dict[ControllerAction, int] = {}
+        self._keyboard_input = KeyboardInputRouter(
+            controller_manager,
+            lambda action, pressed: self._update_controller_action(
+                "system:keyboard", action, pressed
+            ),
+        )
         self._active_controller_actions: dict[str, set[ControllerAction]] = {}
         self._latest_joystick_axes: dict[str, dict[str, float]] = {}
         robot_group = QGroupBox("Robots disponibles")
@@ -53,31 +58,7 @@ class RobotsTab(BaseTab):
 
     def handle_keyboard_event(self, event: QKeyEvent, pressed: bool) -> bool:
         """Apply configured single-key actions to robots assigned the keyboard."""
-        if self.controller_manager is None:
-            return False
-        key = int(event.key())
-        if not key or event.isAutoRepeat():
-            return False
-
-        if pressed:
-            actions = self.controller_manager.keyboard_actions_for_key(key)
-            self._keyboard_actions_by_key[key] = actions
-            for action in actions:
-                count = self._keyboard_action_counts.get(action, 0)
-                self._keyboard_action_counts[action] = count + 1
-                if count == 0:
-                    self._update_controller_action("system:keyboard", action, True)
-            return bool(actions)
-
-        actions = self._keyboard_actions_by_key.pop(key, set())
-        for action in actions:
-            count = self._keyboard_action_counts.get(action, 0)
-            if count <= 1:
-                self._keyboard_action_counts.pop(action, None)
-                self._update_controller_action("system:keyboard", action, False)
-            else:
-                self._keyboard_action_counts[action] = count - 1
-        return bool(actions)
+        return self._keyboard_input.handle_event(event, pressed)
 
     def clear_panel_inputs(self):
         """Release mouse and on-panel inputs without dropping assigned controllers."""
@@ -86,8 +67,7 @@ class RobotsTab(BaseTab):
 
     def clear_keyboard_input(self):
         """Release held keyboard actions after the application loses focus."""
-        self._keyboard_actions_by_key.clear()
-        self._keyboard_action_counts.clear()
+        self._keyboard_input.clear()
         self._set_controller_actions("system:keyboard", set())
 
     def _refresh_robots(self, robots):

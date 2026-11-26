@@ -16,17 +16,15 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSpinBox,
     QVBoxLayout,
-    QWidget,
 )
 
-from ui.threads.discovery_thread import (
-    DiscoveryThread,
+from core.network.discovery.lan_scanner import (
+    LanDiscoveryWorker,
     detect_local_network,
 )
-from ui.robots import Robot, RobotManager
-from ui.widgets.status_bar import StatusBar
-from ui.widgets.theme import DARK_WIDGET_STYLESHEET
-from ui.widgets.lan_device_cards import LanDeviceCardList, LanDeviceItem
+from core.robots.manager import RobotManager
+from core.robots.models import Robot
+from ui.widgets.cards.lan_device_cards import LanDeviceCardList, LanDeviceItem
 from ui.tabs.base import BaseTab
 
 
@@ -176,9 +174,6 @@ class LanDiscoveryTab(BaseTab):
         remaining = max(0, math.ceil(self.next_scan_at - time.monotonic()))
         self.scan_countdown_label.setText(f"Escaneo automático: {remaining} s")
 
-    def _load_local_network(self):
-        self._detect_current_network()
-
     def _detect_current_network(self) -> bool:
         try:
             self.local_ip, network = detect_local_network()
@@ -253,7 +248,7 @@ class LanDiscoveryTab(BaseTab):
             else set()
         )
         managed_ips.update(self._external_excluded_ips)
-        self.discovery_thread = DiscoveryThread(
+        self.discovery_thread = LanDiscoveryWorker(
             network,
             self.local_ip,
             port=self.port,

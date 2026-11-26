@@ -2,8 +2,8 @@
 
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
-from ui.widgets.status_bar import StatusBar
-from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+from ui.widgets.common.status_bar import StatusBar
+from ui.widgets.common.theme import DARK_WIDGET_STYLESHEET
 
 
 class BaseTab(QWidget):

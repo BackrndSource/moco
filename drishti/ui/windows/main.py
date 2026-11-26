@@ -11,12 +11,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ui.controllers.manager import ControllerManager
-from ui.controllers.models import ControllerType
+from core.controllers.manager import ControllerManager
+from core.controllers.models import ControllerType
 from ui.tabs.robots import RobotsTab
-from ui.robots import RobotManager
-from ui.tabs.test import TestTab
-from ui.tabs.controller_settings import ControllerSettingsTab
+from core.robots.manager import RobotManager
+from ui.tabs.test.tab import TestTab
+from ui.tabs.controller_settings.tab import ControllerSettingsTab
 from ui.tabs.lan_discovery import LanDiscoveryTab
 from ui.tabs.miio_discovery import MiioDiscoveryTab
 
@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
                 self._on_application_state_changed
             )
         self._sync_joystick_input()
+        self.robot_manager.start()
 
     def _connect_to_robot(self, robot_ip: str, port: int):
         if self.test_tab.connect_to_robot(robot_ip, port):
@@ -220,7 +221,7 @@ class MainWindow(QMainWindow):
         current_tab = self.tabs.currentWidget()
         handled = self.main_tab.handle_keyboard_event(event, pressed)
         if current_tab is self.test_tab:
-            handled = self.test_tab._handle_keyboard_event(event, pressed) or handled
+            handled = self.test_tab.handle_keyboard_event(event, pressed) or handled
         return True if handled else super().eventFilter(obj, event)
 
     def closeEvent(self, event):

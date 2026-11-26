@@ -15,14 +15,12 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSpinBox,
     QVBoxLayout,
-    QWidget,
 )
 
-from ui.threads.miio_discovery_thread import MIIO_PORT, MiioDiscoveryThread
-from ui.robots import Robot, RobotManager
-from ui.widgets.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
-from ui.widgets.status_bar import StatusBar
-from ui.widgets.theme import DARK_WIDGET_STYLESHEET
+from core.network.discovery.miio_scanner import MIIO_PORT, MiioDiscoveryWorker
+from core.robots.manager import RobotManager
+from core.robots.models import Robot
+from ui.widgets.cards.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.tabs.base import BaseTab
 
 
@@ -170,7 +168,7 @@ class MiioDiscoveryTab(BaseTab):
         self.status_label.setText(
             f"Escuchando respuestas Miio durante {timeout:g} s..."
         )
-        self.discovery_thread = MiioDiscoveryThread(
+        self.discovery_thread = MiioDiscoveryWorker(
             self.broadcast_address, timeout=timeout, parent=self
         )
         self.discovery_thread.scan_finished.connect(self._show_results)
