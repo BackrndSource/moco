@@ -12,6 +12,28 @@ pip install -r requirements.txt
 
 SDL2 bindings and native libraries are installed with `PySDL2` and `pysdl2-dll`. SDL2 is initialized only for joystick input; the video subsystem is not used. LAN discovery requires `psutil`.
 
+## Portable builds with PyInstaller
+
+PyInstaller bundles Python and the installed dependencies into a folder that can be copied to another computer of the same operating system and CPU architecture. Build separately on Windows, macOS, and Linux; PyInstaller does not cross-compile between operating systems. The build uses one-folder mode so the bundled native Qt and SDL2 libraries remain next to the executable.
+
+On the build computer, install Python and the dependencies once, then run:
+
+```bash
+python -m venv .venv-build
+# Windows PowerShell:
+.venv-build\Scripts\Activate.ps1
+# macOS/Linux:
+source .venv-build/bin/activate
+python -m pip install -r requirements-build.txt
+python build.py
+```
+
+The build creates `dist/<system>-<architecture>/Drishti/` and a matching `dist/Drishti-<system>-<architecture>.zip`. Copy or extract the complete folder; do not move the executable out of its folder. Launch `Drishti.exe` on Windows or `Drishti` on macOS/Linux. For Linux, build on a distribution no newer than the oldest one you intend to support.
+
+Build artifacts are platform-specific. To make offline bundles for all three systems, run these commands on a Windows machine, a Mac, and a Linux machine, then collect the resulting ZIP files. Building does not require network access after Python packages have been installed in the build environment.
+
+Application settings and controller/robot lists continue to be saved in each operating system user's application configuration directory. They are not written inside the ZIP bundle.
+
 ## Usage
 
 Launch Drishti from the application directory. Robots are selected from the discovery tabs when needed:
@@ -20,19 +42,17 @@ Launch Drishti from the application directory. Robots are selected from the disc
 python app.py
 ```
 
-The SangamIO port and raw packet logging can be changed from the command line:
+Verbose logging can be enabled from the command line:
 
 ```bash
-python app.py --port 5555
+python app.py --verbose
 ```
 
 Options:
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| `--port` | `5555` | SangamIO TCP registration and command port |
-| `--log-raw-packets` | disabled | Log raw GD32 status packets |
-| `--verbose` | disabled | Enable debug logging |
+| Option | Description |
+|--------|-------------|
+| `--verbose`, `-v` | Enable debug logging |
 
 The window contains these tabs:
 
