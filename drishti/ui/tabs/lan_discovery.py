@@ -24,6 +24,7 @@ from core.network.discovery.lan_scanner import (
 )
 from core.robots.manager import RobotManager
 from core.robots.models import Robot
+from core.settings.model import DEFAULT_SETTINGS
 from ui.widgets.cards.lan_device_cards import LanDeviceCardList, LanDeviceItem
 from ui.tabs.base import BaseTab
 from ui.theme.metrics import SPACE_MD
@@ -32,15 +33,20 @@ from ui.theme.metrics import SPACE_MD
 class LanDiscoveryTab(BaseTab):
     """Scan the current private subnet and select a robot for the Test tab."""
 
-    device_selected = pyqtSignal(str, int)
+    device_selected = pyqtSignal(str)
     robots_tab_requested = pyqtSignal()
 
     def __init__(
-        self, port: int = 5555, robot_manager: RobotManager | None = None, parent=None
+        self, robot_manager: RobotManager | None = None, parent=None,
+        settings_manager=None,
     ):
         super().__init__(parent)
-        self.port = port
+        self.port = (
+            settings_manager.get("sangamio_port")
+            if settings_manager else DEFAULT_SETTINGS.sangamio_port
+        )
         self.robot_manager = robot_manager
+        self.settings_manager = settings_manager
         self._external_excluded_ips: set[str] = set()
         self._devices: dict[str, LanDeviceItem] = {}
         self.local_ip = ""
@@ -85,10 +91,18 @@ class LanDiscoveryTab(BaseTab):
         # controls_layout.addWidget(QLabel("Intervalo:"))
         self.interval_spinbox = QSpinBox()
         self.interval_spinbox.setRange(1, 3600)
-        self.interval_spinbox.setValue(5)
+        self.interval_spinbox.setValue(
+            settings_manager.get("lan_auto_scan_interval") if settings_manager else DEFAULT_SETTINGS.lan_auto_scan_interval
+        )
         self.interval_spinbox.setSuffix(" s")
         self.interval_spinbox.setToolTip("Intervalo entre 1 y 3600 segundos")
         self.interval_spinbox.valueChanged.connect(self._update_scan_interval)
+        self.interval_spinbox.valueChanged.connect(
+            lambda value: settings_manager.set("lan_auto_scan_interval", value)
+            if settings_manager else None
+        )
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._apply_app_setting)
         controls_layout.addWidget(self.interval_spinbox)
         settings_layout.addLayout(controls_layout)
         content_layout.addWidget(settings_group)
@@ -159,6 +173,14 @@ class LanDiscoveryTab(BaseTab):
         if self.auto_scan_checkbox.isChecked():
             self._schedule_next_automatic_scan()
 
+    def _apply_app_setting(self, key, value):
+        if key != "lan_auto_scan_interval" or self.interval_spinbox.value() == value:
+            return
+        self.interval_spinbox.blockSignals(True)
+        self.interval_spinbox.setValue(value)
+        self.interval_spinbox.blockSignals(False)
+        self._update_scan_interval(value)
+
     def _schedule_next_automatic_scan(self):
         interval = self.interval_spinbox.value()
         self.auto_scan_timer.start(interval * 1000)
@@ -176,7 +198,8 @@ class LanDiscoveryTab(BaseTab):
 
     def _detect_current_network(self) -> bool:
         try:
-            self.local_ip, network = detect_local_network()
+            max_hosts = self.settings_manager.get("lan_max_hosts") if self.settings_manager else DEFAULT_SETTINGS.lan_max_hosts
+            self.local_ip, network = detect_local_network(max_hosts=max_hosts)
         except OSError as error:
             self.network_info_label.setText("IP local y red: no disponibles")
             self.status_label.setText(f"No se pudo detectar la red local: {error}")
@@ -253,6 +276,10 @@ class LanDiscoveryTab(BaseTab):
             self.local_ip,
             port=self.port,
             excluded_ips=managed_ips,
+            timeout=self.settings_manager.get("lan_scan_timeout") if self.settings_manager else DEFAULT_SETTINGS.lan_scan_timeout,
+            max_hosts=self.settings_manager.get("lan_max_hosts") if self.settings_manager else DEFAULT_SETTINGS.lan_max_hosts,
+            max_concurrency=self.settings_manager.get("lan_max_concurrency") if self.settings_manager else DEFAULT_SETTINGS.lan_max_concurrency,
+            probe_interval=(self.settings_manager.get("lan_probe_interval_ms") / 1000) if self.settings_manager else DEFAULT_SETTINGS.lan_probe_interval_ms / 1000,
             parent=self,
         )
         self.discovery_thread.scan_finished.connect(self._show_results)
@@ -328,7 +355,7 @@ class LanDiscoveryTab(BaseTab):
     def _select_robot_by_address(self, address: str):
         device = self._devices.get(address)
         if device is not None:
-            self.device_selected.emit(address, self.port)
+            self.device_selected.emit(address)
 
     def _on_card_activated(self, address: str):
         if self._add_device_to_manager(address):

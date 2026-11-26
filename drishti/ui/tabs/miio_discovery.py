@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
 from core.network.discovery.miio_scanner import MIIO_PORT, MiioDiscoveryWorker
 from core.robots.manager import RobotManager
 from core.robots.models import Robot
+from core.settings.model import DEFAULT_SETTINGS
 from ui.widgets.cards.miio_device_cards import MiioDeviceCardList, MiioDeviceItem
 from ui.tabs.base import BaseTab
 from ui.theme.metrics import SPACE_MD
@@ -28,15 +29,16 @@ from ui.theme.metrics import SPACE_MD
 class MiioDiscoveryTab(BaseTab):
     """Discover devices that respond to the Miio hello broadcast."""
 
-    device_selected = pyqtSignal(str, int)
+    device_selected = pyqtSignal(str)
     robots_tab_requested = pyqtSignal()
 
     def __init__(
-        self, port: int = 5555, robot_manager: RobotManager | None = None, parent=None
+        self, robot_manager: RobotManager | None = None, parent=None,
+        settings_manager=None,
     ):
         super().__init__(parent)
-        self.port = port
         self.robot_manager = robot_manager
+        self.settings_manager = settings_manager
         self.broadcast_address = "255.255.255.255"
         self._devices: dict[str, MiioDeviceItem] = {}
         self.discovery_thread = None
@@ -63,10 +65,16 @@ class MiioDiscoveryTab(BaseTab):
         controls_layout.addWidget(self.auto_scan_checkbox)
         self.interval_spinbox = QSpinBox()
         self.interval_spinbox.setRange(1, 3600)
-        self.interval_spinbox.setValue(1)
+        self.interval_spinbox.setValue(
+            settings_manager.get("miio_auto_scan_interval") if settings_manager else DEFAULT_SETTINGS.miio_auto_scan_interval
+        )
         self.interval_spinbox.setSuffix(" s")
         self.interval_spinbox.setToolTip("Intervalo entre 1 y 3600 segundos")
         self.interval_spinbox.valueChanged.connect(self._update_scan_interval)
+        self.interval_spinbox.valueChanged.connect(
+            lambda value: settings_manager.set("miio_auto_scan_interval", value)
+            if settings_manager else None
+        )
         controls_layout.addWidget(self.interval_spinbox)
 
         controls_layout.addWidget(QLabel("Timeout:"))
@@ -74,10 +82,18 @@ class MiioDiscoveryTab(BaseTab):
         self.timeout_spinbox.setRange(0.1, 30.0)
         self.timeout_spinbox.setSingleStep(0.1)
         self.timeout_spinbox.setDecimals(1)
-        self.timeout_spinbox.setValue(0.6)
+        self.timeout_spinbox.setValue(
+            settings_manager.get("miio_scan_timeout") if settings_manager else DEFAULT_SETTINGS.miio_scan_timeout
+        )
         self.timeout_spinbox.setSuffix(" s")
         self.timeout_spinbox.setToolTip("Tiempo de escucha entre 0.1 y 30 segundos")
         controls_layout.addWidget(self.timeout_spinbox)
+        self.timeout_spinbox.valueChanged.connect(
+            lambda value: settings_manager.set("miio_scan_timeout", value)
+            if settings_manager else None
+        )
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._apply_app_setting)
         settings_layout.addLayout(controls_layout)
         content_layout.addWidget(settings_group)
 
@@ -144,6 +160,20 @@ class MiioDiscoveryTab(BaseTab):
     def _update_scan_interval(self, _value: int):
         if self.auto_scan_checkbox.isChecked():
             self._schedule_next_automatic_scan()
+
+    def _apply_app_setting(self, key, value):
+        controls = {
+            "miio_auto_scan_interval": self.interval_spinbox,
+            "miio_scan_timeout": self.timeout_spinbox,
+        }
+        editor = controls.get(key)
+        if editor is None or editor.value() == value:
+            return
+        editor.blockSignals(True)
+        editor.setValue(value)
+        editor.blockSignals(False)
+        if key == "miio_auto_scan_interval":
+            self._update_scan_interval(value)
 
     def _schedule_next_automatic_scan(self):
         interval = self.interval_spinbox.value()
@@ -228,7 +258,7 @@ class MiioDiscoveryTab(BaseTab):
 
     def _select_device_by_address(self, address: str):
         if address in self._devices:
-            self.device_selected.emit(address, self.port)
+            self.device_selected.emit(address)
 
     def _on_card_activated(self, address: str):
         if self._add_device_to_manager(address):

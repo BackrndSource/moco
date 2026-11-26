@@ -7,6 +7,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 from core.network.sangamio.command_sender import CommandSender
 from core.network.sangamio.telemetry_processor import TelemetryProcessor
 from core.network.sangamio.telemetry_receiver import TelemetryReceiver
+from core.settings.model import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
 
@@ -15,14 +16,18 @@ class RobotSession(QObject):
     connection_status = pyqtSignal(bool, str)
     sensor_data_received = pyqtSignal(dict)
 
-    def __init__(self, host, port=5555, log_raw_packets=False, receiver=None, parent=None):
+    def __init__(self, host, port=None, receiver=None, parent=None, settings_manager=None):
         super().__init__(parent)
         self.host = str(host)
-        self.port = int(port)
+        self.port = int(
+            port if port is not None else DEFAULT_SETTINGS.sangamio_port
+        )
         self._owns_receiver = receiver is None
-        self.receiver = receiver or TelemetryReceiver(self.port)
-        self.command_sender = CommandSender(self.host, self.port, self)
-        self.telemetry_processor = TelemetryProcessor(self.host, log_raw_packets, self)
+        self.receiver = receiver or TelemetryReceiver(self.port, settings_manager=settings_manager)
+        self.command_sender = CommandSender(self.host, self.port, parent=self, settings_manager=settings_manager)
+        self.telemetry_processor = TelemetryProcessor(
+            self.host, self, settings_manager=settings_manager
+        )
         self.command_sender.connection_status.connect(self.connection_status)
         self.telemetry_processor.sensor_data_received.connect(self.sensor_data_received)
         if self._owns_receiver:

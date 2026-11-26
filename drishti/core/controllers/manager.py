@@ -7,6 +7,7 @@ from pathlib import Path
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 
+from core.settings.model import DEFAULT_SETTINGS
 from .store import ControllerConfigStore
 from .sdl_input import SDLInput
 from .models import (
@@ -37,6 +38,7 @@ class ControllerManager(QObject):
         self,
         parent=None,
         config_path: str | Path | None = None,
+        settings_manager=None,
     ):
         super().__init__(parent)
         self._store = ControllerConfigStore(config_path)
@@ -62,13 +64,24 @@ class ControllerManager(QObject):
         keyboard.connected = True
         self._controllers[keyboard.id] = keyboard
 
-        self._sdl_input = SDLInput(self)
+        sample_interval = (
+            settings_manager.get("joystick_sample_interval_ms")
+            if settings_manager is not None
+            else DEFAULT_SETTINGS.joystick_sample_interval_ms
+        )
+        self._sdl_input = SDLInput(self, sample_interval_ms=sample_interval)
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._on_app_setting_changed)
         self._sdl_input.devices_changed.connect(self._on_sdl_devices_changed)
         self._sdl_input.axes_changed.connect(self._on_joystick_axes_changed)
         self._sdl_input.controls_changed.connect(self._on_joystick_controls_changed)
         self._sdl_input.error_occurred.connect(self.joystick_input_failed)
         self._input_stopped = False
         QTimer.singleShot(0, self._start_sdl_input)
+
+    def _on_app_setting_changed(self, key, value):
+        if key == "joystick_sample_interval_ms":
+            self._sdl_input.set_sample_interval(value)
 
     @property
     def controllers(self) -> tuple[Controller, ...]:

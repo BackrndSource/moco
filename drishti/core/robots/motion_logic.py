@@ -2,6 +2,7 @@
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from core.settings.model import DEFAULT_SETTINGS
 from ..controllers.models import ControllerAction
 
 
@@ -28,19 +29,29 @@ class MotionControlLogic(QObject):
         ControllerAction.TURN_LEFT,
         ControllerAction.TURN_RIGHT,
     )
-    MAX_LINEAR_VELOCITY = 5.0
-    MAX_ANGULAR_VELOCITY = 5.0
-    DEFAULT_SPEED_PERCENT = 50
-    DEFAULT_STOP_REPEAT_INTERVAL_MS = 100
+    MAX_LINEAR_VELOCITY = DEFAULT_SETTINGS.max_linear_velocity
+    MAX_ANGULAR_VELOCITY = DEFAULT_SETTINGS.max_angular_velocity
+    DEFAULT_SPEED_PERCENT = DEFAULT_SETTINGS.default_speed_percent
+    DEFAULT_STOP_REPEAT_INTERVAL_MS = DEFAULT_SETTINGS.stop_repeat_interval_ms
 
     def __init__(
         self,
         parent=None,
-        stop_repeat_interval_ms: int = DEFAULT_STOP_REPEAT_INTERVAL_MS,
+        stop_repeat_interval_ms: int | None = None,
+        max_linear_velocity: float | None = None,
+        max_angular_velocity: float | None = None,
+        default_speed_percent: int | None = None,
     ):
+        stop_repeat_interval_ms = (DEFAULT_SETTINGS.stop_repeat_interval_ms if stop_repeat_interval_ms is None else stop_repeat_interval_ms)
+        max_linear_velocity = (DEFAULT_SETTINGS.max_linear_velocity if max_linear_velocity is None else max_linear_velocity)
+        max_angular_velocity = (DEFAULT_SETTINGS.max_angular_velocity if max_angular_velocity is None else max_angular_velocity)
+        default_speed_percent = (DEFAULT_SETTINGS.default_speed_percent if default_speed_percent is None else default_speed_percent)
         if stop_repeat_interval_ms <= 0:
             raise ValueError("stop_repeat_interval_ms must be greater than zero")
         super().__init__(parent)
+        self.MAX_LINEAR_VELOCITY = float(max_linear_velocity)
+        self.MAX_ANGULAR_VELOCITY = float(max_angular_velocity)
+        self.DEFAULT_SPEED_PERCENT = int(default_speed_percent)
         self.motor_enabled = False
         self.speed_percent = self.DEFAULT_SPEED_PERCENT
         self._action_sources: dict[ControllerAction, set[str]] = {}
@@ -108,7 +119,10 @@ class MotionControlLogic(QObject):
 
         if action is ControllerAction.STOP:
             self._set_source_state(
-                self._stop_sources, source, pressed, self.stop_state_changed,
+                self._stop_sources,
+                source,
+                pressed,
+                self.stop_state_changed,
                 self._on_stop_state_changed,
             )
             return True
@@ -216,6 +230,16 @@ class MotionControlLogic(QObject):
             return
         self.speed_percent = value
         self.speed_percent_changed.emit(value)
+        self._resolve_movement()
+
+    def set_stop_repeat_interval(self, interval_ms: int):
+        if interval_ms <= 0:
+            raise ValueError("stop repeat interval must be greater than zero")
+        self._stop_timer.setInterval(interval_ms)
+
+    def set_velocity_limits(self, linear: float, angular: float):
+        self.MAX_LINEAR_VELOCITY = float(linear)
+        self.MAX_ANGULAR_VELOCITY = float(angular)
         self._resolve_movement()
 
     def set_motor_enabled(self, enabled: bool):

@@ -9,14 +9,9 @@ from typing import List, Optional, Tuple
 
 import psutil
 from PyQt5.QtCore import QThread, pyqtSignal
+from core.settings.model import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
-
-MAX_HOSTS = 1024
-# Bound active connections while pacing host probes to avoid bursts on the LAN.
-MAX_CONCURRENCY = 256
-HOST_PROBE_INTERVAL_SECONDS = 0.0025
-
 
 class _HostProbePacer:
     """Space out host probes while still allowing their connections to overlap."""
@@ -41,8 +36,9 @@ class _HostProbePacer:
         return False
 
 
-def detect_local_network() -> Tuple[str, ipaddress.IPv4Network]:
+def detect_local_network(max_hosts: int | None = None) -> Tuple[str, ipaddress.IPv4Network]:
     """Return the routed local IPv4 address and its likely subnet."""
+    max_hosts = max_hosts or DEFAULT_SETTINGS.lan_max_hosts
     logger.debug("Detecting the local IPv4 address and subnet")
     route_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -76,11 +72,11 @@ def detect_local_network() -> Tuple[str, ipaddress.IPv4Network]:
         )
     logger.debug("Found subnet %s on interface %s", network, interface_name)
 
-    if network.num_addresses > MAX_HOSTS:
+    if network.num_addresses > max_hosts:
         logger.debug(
             "Subnet %s exceeds %d addresses; limiting discovery to a /24",
             network,
-            MAX_HOSTS,
+            max_hosts,
         )
         network = ipaddress.ip_network(f"{local_ip}/24", strict=False)
 
@@ -98,16 +94,22 @@ class LanDiscoveryWorker(QThread):
         self,
         network: ipaddress.IPv4Network,
         local_ip: str,
-        port: int = 5555,
-        timeout: float = 0.6,
+        port: int | None = None,
+        timeout: float | None = None,
         parent=None,
         excluded_ips=(),
+        max_hosts: int | None = None,
+        max_concurrency: int | None = None,
+        probe_interval: float | None = None,
     ):
         super().__init__(parent)
         self.network = network
         self.local_ip = local_ip
-        self.port = port
-        self.timeout = timeout
+        self.port = port if port is not None else DEFAULT_SETTINGS.sangamio_port
+        self.timeout = timeout if timeout is not None else DEFAULT_SETTINGS.lan_scan_timeout
+        self.max_hosts = max_hosts if max_hosts is not None else DEFAULT_SETTINGS.lan_max_hosts
+        self.max_concurrency = max_concurrency if max_concurrency is not None else DEFAULT_SETTINGS.lan_max_concurrency
+        self.probe_interval = probe_interval if probe_interval is not None else DEFAULT_SETTINGS.lan_probe_interval_ms / 1000
         self.excluded_ips = {str(ipaddress.IPv4Address(ip)) for ip in excluded_ips}
 
     def run(self):
@@ -202,12 +204,12 @@ class LanDiscoveryWorker(QThread):
             for address in self.network.hosts()
             if str(address) != self.local_ip and str(address) not in self.excluded_ips
         ]
-        if len(hosts) > MAX_HOSTS:
-            raise ValueError(f"La red supera el límite de {MAX_HOSTS} direcciones")
+        if len(hosts) > self.max_hosts:
+            raise ValueError(f"La red supera el límite de {self.max_hosts} direcciones")
 
         logger.debug("Scanning %d host(s) on %s", len(hosts), self.network)
-        semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
-        pacer = _HostProbePacer(HOST_PROBE_INTERVAL_SECONDS)
+        semaphore = asyncio.Semaphore(self.max_concurrency)
+        pacer = _HostProbePacer(self.probe_interval)
         found = await asyncio.gather(
             *(self._check_host(address, semaphore, pacer) for address in hosts)
         )

@@ -4,6 +4,7 @@ import ctypes
 import logging
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from core.settings.model import DEFAULT_SETTINGS
 
 from .models import (
     JoystickControl,
@@ -23,17 +24,18 @@ class SDLInput(QObject):
     controls_changed = pyqtSignal(str, object)
     error_occurred = pyqtSignal(str)
 
-    SAMPLE_INTERVAL_MS = 10
     MAX_AXES = 32
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, sample_interval_ms: int | None = None):
         super().__init__(parent)
         self._sdl = None
         self._selected_device_ids: set[str] = set()
         self._joysticks: dict[str, dict] = {}
         self._last_devices = None
         self._timer = QTimer(self)
-        self._timer.setInterval(self.SAMPLE_INTERVAL_MS)
+        self._timer.setInterval(
+            sample_interval_ms or DEFAULT_SETTINGS.joystick_sample_interval_ms
+        )
         self._timer.timeout.connect(self._poll_events)
 
     def start(self):
@@ -55,6 +57,9 @@ class SDLInput(QObject):
             logger.exception("Could not start SDL2 input")
             self.error_occurred.emit(str(error))
             self.stop()
+
+    def set_sample_interval(self, interval_ms: int):
+        self._timer.setInterval(interval_ms)
 
     def stop(self):
         self._timer.stop()

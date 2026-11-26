@@ -114,6 +114,8 @@ QSS_METRICS = MappingProxyType(
         "table_border_radius": "5px",
         "combo_drop_width": "22px",
         "padding_popup": "2px",
+        "padding_navigation_item": "9px 10px",
+        "navigation_item_margin": "2px",
         "widget_spacing": "5px",
     }
 )

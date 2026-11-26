@@ -5,6 +5,7 @@ import socket
 import threading
 
 from PyQt5.QtCore import QThread, pyqtSignal
+from core.settings.model import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
 
@@ -14,11 +15,17 @@ class TelemetryReceiver(QThread):
 
     receiver_status_changed = pyqtSignal(bool, str)
 
-    def __init__(self, port: int, parent=None):
+    def __init__(self, port: int, parent=None, settings_manager=None):
         super().__init__(parent)
         self.port = int(port)
         self._running = True
         self._socket = None
+        self._socket_timeout = (
+            settings_manager.get("telemetry_socket_timeout")
+            if settings_manager else DEFAULT_SETTINGS.telemetry_socket_timeout
+        )
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._on_setting_changed)
         self._subscribers = {}
         self._subscribers_lock = threading.RLock()
 
@@ -41,7 +48,7 @@ class TelemetryReceiver(QThread):
         self._socket = udp_socket
         try:
             udp_socket.bind(("0.0.0.0", self.port))
-            udp_socket.settimeout(0.5)
+            udp_socket.settimeout(self._socket_timeout)
             self.receiver_status_changed.emit(True, f"UDP activo en {self.port}")
             logger.info("Shared SangamIO UDP receiver bound to port %s", self.port)
 
@@ -86,3 +93,7 @@ class TelemetryReceiver(QThread):
                 udp_socket.close()
             except OSError:
                 pass
+
+    def _on_setting_changed(self, key, value):
+        if key == "telemetry_socket_timeout":
+            self._socket_timeout = value

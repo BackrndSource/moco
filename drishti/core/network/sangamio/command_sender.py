@@ -11,14 +11,10 @@ from collections import deque
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
+from core.settings.model import DEFAULT_SETTINGS
 from proto import sangamio_pb2
 
 logger = logging.getLogger(__name__)
-TCP_CONNECT_TIMEOUT_SECONDS = 1.5
-TCP_SEND_TIMEOUT_SECONDS = 0.5
-MAX_PENDING_COMMANDS = 128
-MAX_COMMAND_AGE_SECONDS = 0.25
-COMMAND_CHECK_INTERVAL_SECONDS = 0.5
 SENSOR_VALUE_FIELDS = {
     "Bool": "bool_val",
     "U8": "u32_val",
@@ -38,7 +34,7 @@ SENSOR_VALUE_FIELDS = {
 class CommandSender(QThread):
     connection_status = pyqtSignal(bool, str)
 
-    def __init__(self, host: str, port: int, parent=None):
+    def __init__(self, host: str, port: int, parent=None, settings_manager=None):
         super().__init__(parent)
         self.host, self.port = host, int(port)
         self._running = True
@@ -48,6 +44,26 @@ class CommandSender(QThread):
         self._connected = False
         self._socket = None
         self._commands = deque()
+        self._settings = settings_manager
+        self._setting_values = {
+            key: settings_manager.get(key) for key in (
+                "tcp_connect_timeout", "tcp_send_timeout", "tcp_retry_interval",
+                "command_queue_limit", "command_max_age", "command_health_interval",
+            )
+        } if settings_manager is not None else {
+            "tcp_connect_timeout": DEFAULT_SETTINGS.tcp_connect_timeout,
+            "tcp_send_timeout": DEFAULT_SETTINGS.tcp_send_timeout,
+            "tcp_retry_interval": DEFAULT_SETTINGS.tcp_retry_interval,
+            "command_queue_limit": DEFAULT_SETTINGS.command_queue_limit,
+            "command_max_age": DEFAULT_SETTINGS.command_max_age,
+            "command_health_interval": DEFAULT_SETTINGS.command_health_interval,
+        }
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._on_setting_changed)
+
+    def _on_setting_changed(self, key, value):
+        if key in self._setting_values:
+            self._setting_values[key] = value
 
     def run(self):
         while self._running:
@@ -55,7 +71,7 @@ class CommandSender(QThread):
             if not self._connect():
                 if self._running:
                     self.connection_status.emit(False, "TCP connection failed; retrying...")
-                    self._stop_event.wait(1.0)
+                    self._stop_event.wait(self._setting_values["tcp_retry_interval"])
                 continue
             self.connection_status.emit(True, f"Connected to {self.host} (UDP telemetry active)")
             next_check = time.monotonic()
@@ -69,13 +85,13 @@ class CommandSender(QThread):
                     if not self._is_connected():
                         self.connection_status.emit(False, "TCP disconnected; reconnecting...")
                         break
-                    next_check = now + COMMAND_CHECK_INTERVAL_SECONDS
+                    next_check = now + self._setting_values["command_health_interval"]
                 with self._condition:
                     if self._running and not self._commands:
-                        self._condition.wait(COMMAND_CHECK_INTERVAL_SECONDS)
+                        self._condition.wait(self._setting_values["command_health_interval"])
             self._close_socket()
             if self._running:
-                self._stop_event.wait(1.0)
+                self._stop_event.wait(self._setting_values["tcp_retry_interval"])
         self._close_socket()
 
     def _connect(self) -> bool:
@@ -90,7 +106,7 @@ class CommandSender(QThread):
                 getattr(errno, "WSAEINPROGRESS", 10036),
                 getattr(errno, "WSAEALREADY", 10037), getattr(errno, "WSAEINTR", 10004),
             }
-            deadline = time.monotonic() + TCP_CONNECT_TIMEOUT_SECONDS
+            deadline = time.monotonic() + self._setting_values["tcp_connect_timeout"]
             if result not in (0, errno.EISCONN):
                 if result not in pending:
                     raise OSError(result, "TCP connect failed")
@@ -110,7 +126,7 @@ class CommandSender(QThread):
                             raise OSError(error, "TCP connect failed")
                         break
             sock.setblocking(True)
-            sock.settimeout(TCP_SEND_TIMEOUT_SECONDS)
+            sock.settimeout(self._setting_values["tcp_send_timeout"])
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._socket = sock
             with self._connection_lock:
@@ -195,7 +211,7 @@ class CommandSender(QThread):
                             for item in self._commands
                             if item[1] != "drive_config"
                         )
-                    if len(self._commands) >= MAX_PENDING_COMMANDS:
+                    if len(self._commands) >= self._setting_values["command_queue_limit"]:
                         if not is_safety_command:
                             return False
                         self._commands.clear()
@@ -221,7 +237,7 @@ class CommandSender(QThread):
                 if not self._commands:
                     return True
                 payload, kind, _safety, queued_at = self._commands.popleft()
-            if time.monotonic() - queued_at > MAX_COMMAND_AGE_SECONDS:
+            if time.monotonic() - queued_at > self._setting_values["command_max_age"]:
                 logger.debug("Discarded expired %s command for %s", kind, self.host)
                 continue
             try:

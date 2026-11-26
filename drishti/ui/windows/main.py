@@ -15,27 +15,25 @@ from core.controllers.manager import ControllerManager
 from core.controllers.models import ControllerType
 from ui.tabs.robots import RobotsTab
 from core.robots.manager import RobotManager
+from core.settings.manager import AppSettingsManager
 from ui.tabs.test.tab import TestTab
 from ui.tabs.controller_settings.tab import ControllerSettingsTab
 from ui.tabs.lan_discovery import LanDiscoveryTab
 from ui.tabs.miio_discovery import MiioDiscoveryTab
+from ui.tabs.app_settings import AppSettingsTab
 
 
 class MainWindow(QMainWindow):
     """Application shell that owns tabs and coordinates shared managers."""
 
-    def __init__(
-        self,
-        port: int,
-        log_raw_packets: bool,
-    ):
+    def __init__(self):
         super().__init__()
         self.setWindowTitle("CRL-200S Robot Motion Control")
         self.resize(1100, 800)
+        self.settings_manager = AppSettingsManager(self)
         self.robot_manager = RobotManager(
             parent=self,
-            port=port,
-            log_raw_packets=log_raw_packets,
+            settings_manager=self.settings_manager,
         )
 
         self.tabs = QTabWidget()
@@ -44,34 +42,38 @@ class MainWindow(QMainWindow):
         self.tabs.tabBar().setElideMode(Qt.ElideNone)
         self.setCentralWidget(self.tabs)
 
-        self.controller_manager = ControllerManager(parent=self)
+        self.controller_manager = ControllerManager(
+            parent=self, settings_manager=self.settings_manager
+        )
         self.main_tab = RobotsTab(self.robot_manager, self.controller_manager)
         self.main_tab.joystick_inputs_changed.connect(
             self._on_main_joystick_inputs_changed
         )
         self.test_tab = TestTab(
-            port=port,
-            log_raw_packets=log_raw_packets,
             robot_manager=self.robot_manager,
             controller_manager=self.controller_manager,
+            settings_manager=self.settings_manager,
         )
         self.test_tab.controller_selection_changed.connect(
             self._on_test_controller_selection_changed
         )
         self.lan_discovery_tab = LanDiscoveryTab(
-            port=port, robot_manager=self.robot_manager
+            robot_manager=self.robot_manager,
+            settings_manager=self.settings_manager,
         )
         self.test_tab.robot_connection_changed.connect(
             self._on_test_robot_connection_changed
         )
         self.miio_discovery_tab = MiioDiscoveryTab(
-            port=port, robot_manager=self.robot_manager
+            robot_manager=self.robot_manager,
+            settings_manager=self.settings_manager,
         )
         self.lan_discovery_tab.device_selected.connect(self._connect_to_robot)
         self.miio_discovery_tab.device_selected.connect(self._connect_to_robot)
         self.lan_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.miio_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.controller_settings_tab = ControllerSettingsTab(self.controller_manager)
+        self.app_settings_tab = AppSettingsTab(self.settings_manager)
         self.controller_settings_tab.preview_controller_changed.connect(
             self._on_preview_controller_changed
         )
@@ -89,6 +91,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.miio_discovery_tab, "Buscar robots (miio)")
         self.tabs.addTab(self.lan_discovery_tab, "Buscar robots (LAN)")
         self.tabs.addTab(self.controller_settings_tab, "Controladores")
+        self.tabs.addTab(self.app_settings_tab, "Configuración")
         self.tabs.addTab(self.test_tab, "Test")
         self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
@@ -101,8 +104,8 @@ class MainWindow(QMainWindow):
         self._sync_joystick_input()
         self.robot_manager.start()
 
-    def _connect_to_robot(self, robot_ip: str, port: int):
-        if self.test_tab.connect_to_robot(robot_ip, port):
+    def _connect_to_robot(self, robot_ip: str):
+        if self.test_tab.connect_to_robot(robot_ip):
             self.tabs.setCurrentWidget(self.test_tab)
 
     def _on_test_robot_connection_changed(self, robot_ip):

@@ -330,6 +330,32 @@ QHeaderView::section {
     font-weight: bold;
 }
 
+QListWidget#settingsNavigation {
+    background-color: $surface_table;
+    border: $border_width solid $border;
+    border-radius: $radius_medium;
+    outline: none;
+    padding: $padding_popup;
+}
+QListWidget#settingsNavigation::item {
+    color: $text;
+    background-color: transparent;
+    border: $border_width solid transparent;
+    border-radius: $radius_small;
+    margin: $navigation_item_margin;
+    padding: $padding_navigation_item;
+}
+QListWidget#settingsNavigation::item:hover {
+    background-color: $surface_hover;
+    border-color: $border_hover;
+}
+QListWidget#settingsNavigation::item:selected {
+    color: $accent_text;
+    background-color: $surface_selected;
+    border-color: $accent_border;
+    font-weight: bold;
+}
+
 QCheckBox::indicator { width: $indicator_size; height: $indicator_size; }
 QCheckBox::indicator:unchecked {
     background-color: $surface_input;
@@ -423,6 +449,7 @@ QLabel[visualRole="chargingIndicator"][density="regular"] { font-size: $icon_but
 QLabel[visualRole="chargingIndicator"][charging="true"] { color: $battery_charging; }
 QLineEdit[captureActive="true"] { border: $capture_border solid $accent; padding: $padding_capture; }
 QLabel[visualRole="hint"] { color: $text_muted; font-size: $font_tiny; }
+QLabel[visualRole="settingsMetadata"] { color: $text_muted; font-size: $font_tiny; }
 QLabel[visualRole="warning"] { color: $danger; font-size: $font_tiny; }
 """
 

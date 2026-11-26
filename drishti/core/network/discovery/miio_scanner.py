@@ -6,6 +6,7 @@ import struct
 import time
 
 from PyQt5.QtCore import QThread, pyqtSignal
+from core.settings.model import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +20,10 @@ class MiioDiscoveryWorker(QThread):
     scan_finished = pyqtSignal(list)
     scan_failed = pyqtSignal(str)
 
-    def __init__(self, broadcast: str, timeout: float = 0.6, parent=None):
+    def __init__(self, broadcast: str, timeout: float | None = None, parent=None):
         super().__init__(parent)
         self.broadcast = broadcast
-        self.timeout = timeout
+        self.timeout = timeout if timeout is not None else DEFAULT_SETTINGS.miio_scan_timeout
 
     def run(self):
         deadline = time.monotonic() + self.timeout

@@ -19,6 +19,7 @@ import logging
 from core.robots.session import RobotSession
 from core.robots.manager import RobotManager
 from core.controllers.manager import ControllerManager
+from core.settings.model import DEFAULT_SETTINGS
 from core.controllers.models import (
     ControllerAction,
     KeyboardController,
@@ -44,15 +45,15 @@ class TestTab(BaseTab):
 
     def __init__(
         self,
-        port=5555,
-        log_raw_packets=False,
         robot_manager: RobotManager | None = None,
         controller_manager: ControllerManager | None = None,
+        settings_manager=None,
     ):
         super().__init__()
 
         self.robot_manager = robot_manager
         self.controller_manager = controller_manager
+        self.settings_manager = settings_manager
         self.controller_id = "system:keyboard"
         self._keyboard_input = KeyboardInputRouter(
             controller_manager,
@@ -65,8 +66,10 @@ class TestTab(BaseTab):
         self._joystick_actions: set[ControllerAction] = set()
         self._joystick_axes: dict[str, float] = {}
         self.robot_ip = None
-        self.port = port
-        self.log_raw_packets = log_raw_packets
+        self.port = (
+            settings_manager.get("sangamio_port")
+            if settings_manager else DEFAULT_SETTINGS.sangamio_port
+        )
         self.robot_session = None
         self.lidar_enabled = False  # Lidar starts disabled
         self.side_brush_enabled = False
@@ -123,8 +126,19 @@ class TestTab(BaseTab):
         control_content_layout.addWidget(self.robot_3d_view, 1)
 
         # Control panel (right side, fixed width) - dark theme
-        self.control_panel = ControlPanel()
+        self.control_panel = ControlPanel(
+            stop_repeat_interval_ms=(
+                settings_manager.get("stop_repeat_interval_ms")
+                if settings_manager is not None else DEFAULT_SETTINGS.stop_repeat_interval_ms
+            )
+        )
         self._test_motion_logic = self.control_panel.motion_control.logic
+        if settings_manager is not None:
+            self._test_motion_logic.set_velocity_limits(
+                settings_manager.get("max_linear_velocity"),
+                settings_manager.get("max_angular_velocity"),
+            )
+            settings_manager.setting_changed.connect(self._on_app_setting_changed)
         self._using_manager_session = False
         self._motion_output_handlers_connected = False
         self.control_panel.command_requested.connect(self._on_panel_command)
@@ -167,6 +181,15 @@ class TestTab(BaseTab):
         self.robot_connection_changed.emit(None)
         self.show_status("El robot fue quitado del manager")
 
+    def _on_app_setting_changed(self, key, value):
+        if key == "stop_repeat_interval_ms":
+            self._test_motion_logic.set_stop_repeat_interval(value)
+        elif key in {"max_linear_velocity", "max_angular_velocity"}:
+            self._test_motion_logic.set_velocity_limits(
+                self.settings_manager.get("max_linear_velocity"),
+                self.settings_manager.get("max_angular_velocity"),
+            )
+
     def show_status(self, message: str, _timeout: int | None = None):
         """Display a status message in the shared tab footer."""
         self.status_label.setText(message)
@@ -203,7 +226,6 @@ class TestTab(BaseTab):
             self.robot_session = RobotSession(
                 self.robot_ip,
                 self.port,
-                log_raw_packets=self.log_raw_packets,
                 receiver=(
                     self.robot_manager.telemetry_receiver
                     if self.robot_manager is not None
@@ -255,7 +277,8 @@ class TestTab(BaseTab):
             self.robot_ip, self.robot_manager.get_state(self.robot_ip)
         )
 
-    def connect_to_robot(self, robot_ip, port=5555):
+    def connect_to_robot(self, robot_ip, port=None):
+        port = self.port if port is None else port
         """Connect to a robot explicitly selected from a discovery view."""
         try:
             robot_ip = str(ipaddress.IPv4Address(robot_ip.strip()))

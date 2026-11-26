@@ -10,6 +10,7 @@ from core.controllers.models import ControllerAction
 from core.network.sangamio.telemetry_receiver import TelemetryReceiver
 from core.robots.session import RobotSession
 from core.robots.motion_logic import MotionControlLogic
+from core.settings.model import DEFAULT_SETTINGS
 from .models import Robot, RobotRuntimeState
 from .store import RobotStore
 
@@ -39,10 +40,10 @@ class RobotManager(QObject):
     def __init__(
         self,
         parent=None,
-        port: int = 5555,
-        log_raw_packets: bool = False,
+        settings_manager=None,
     ):
         super().__init__(parent)
+        port = settings_manager.get("sangamio_port") if settings_manager else DEFAULT_SETTINGS.sangamio_port
         if (
             not isinstance(port, int)
             or isinstance(port, bool)
@@ -50,13 +51,17 @@ class RobotManager(QObject):
         ):
             raise ValueError("SangamIO port must be between 1 and 65535")
         self.port = port
-        self.log_raw_packets = bool(log_raw_packets)
+        self.settings_manager = settings_manager
         self._robots: dict[str, Robot] = {}
         self._runtime: dict[str, _RobotRuntime] = {}
         self._session_ips: dict[RobotSession, str] = {}
         self._started = False
         self._store = RobotStore()
-        self.telemetry_receiver = TelemetryReceiver(port, self)
+        if settings_manager is not None:
+            settings_manager.setting_changed.connect(self._on_setting_changed)
+        self.telemetry_receiver = TelemetryReceiver(
+            port, self, settings_manager=settings_manager
+        )
         self.telemetry_receiver.receiver_status_changed.connect(
             self.telemetry_receiver_status_changed
         )
@@ -97,6 +102,17 @@ class RobotManager(QObject):
         runtime = self._runtime.get(ip)
         return tuple(sorted(runtime.controller_ids)) if runtime is not None else ()
 
+    def _on_setting_changed(self, key, value):
+        for runtime in self._runtime.values():
+            if key == "stop_repeat_interval_ms":
+                runtime.motion.set_stop_repeat_interval(value)
+            elif key in {"max_linear_velocity", "max_angular_velocity"}:
+                settings = self.settings_manager
+                runtime.motion.set_velocity_limits(
+                    settings.get("max_linear_velocity"),
+                    settings.get("max_angular_velocity"),
+                )
+
     def add(self, robot: Robot) -> Robot:
         """Add a robot and immediately start its independent SangamIO session."""
         return self._add(robot, DEFAULT_CONTROLLER_IDS, persist=True)
@@ -115,13 +131,24 @@ class RobotManager(QObject):
 
         robot = Robot(ip)
         state = RobotRuntimeState()
-        motion = MotionControlLogic(self)
+        stop_interval = (
+            self.settings_manager.get("stop_repeat_interval_ms")
+            if self.settings_manager is not None
+            else DEFAULT_SETTINGS.stop_repeat_interval_ms
+        )
+        motion = MotionControlLogic(
+            self,
+            stop_repeat_interval_ms=stop_interval,
+            max_linear_velocity=(self.settings_manager.get("max_linear_velocity") if self.settings_manager else DEFAULT_SETTINGS.max_linear_velocity),
+            max_angular_velocity=(self.settings_manager.get("max_angular_velocity") if self.settings_manager else DEFAULT_SETTINGS.max_angular_velocity),
+            default_speed_percent=(self.settings_manager.get("default_speed_percent") if self.settings_manager else DEFAULT_SETTINGS.default_speed_percent),
+        )
         session = RobotSession(
             ip,
             self.port,
-            log_raw_packets=self.log_raw_packets,
             receiver=self.telemetry_receiver,
             parent=self,
+            settings_manager=self.settings_manager,
         )
         runtime = _RobotRuntime(
             session=session,
