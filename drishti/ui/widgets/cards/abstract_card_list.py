@@ -176,6 +176,38 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         )
         return self.selected_keys
 
+    def set_column_count(self, column_count: int):
+        """Reflow existing cards into a different number of grid columns."""
+        if not isinstance(column_count, int) or isinstance(column_count, bool) or column_count < 1:
+            raise ValueError("Card list column count must be a positive integer.")
+        if column_count == self._column_count:
+            return
+
+        self._column_count = column_count
+        for column in range(max(column_count, self._cards_layout.columnCount())):
+            self._cards_layout.setColumnStretch(column, int(column < column_count))
+        for row in range(self._cards_layout.rowCount()):
+            self._cards_layout.setRowStretch(row, 0)
+
+        if not self._cards:
+            self._cards_layout.removeWidget(self._empty_label)
+            self._cards_layout.addWidget(
+                self._empty_label, 0, 0, 1, self._column_count
+            )
+            self._cards_layout.setRowStretch(1, 1)
+            return
+
+        cards = tuple(self._cards.values())
+        for card in cards:
+            self._cards_layout.removeWidget(card)
+        for index, card in enumerate(cards):
+            row, column = divmod(index, self._column_count)
+            self._cards_layout.addWidget(card, row, column)
+        self._cards_layout.setRowStretch(
+            (len(cards) + self._column_count - 1) // self._column_count,
+            1,
+        )
+
     def _handle_card_clicked(self, key: str):
         if self._selection_mode is CardSelectionMode.NONE:
             return

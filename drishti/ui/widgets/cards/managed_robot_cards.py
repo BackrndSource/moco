@@ -1,6 +1,6 @@
 """Live robot cards with per-robot status and motion controls."""
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -32,6 +32,7 @@ from ui.theme.metrics import (
     MANAGED_CARD_MARGINS,
     MANAGED_MOTION_BUTTON_HEIGHT,
     MANAGED_MOTION_PANEL_WIDTH,
+    MANAGED_ROBOT_CARD_MIN_WIDTH,
     MOTION_JOYSTICK_SIZE,
     ROBOT_CONNECTION_LABEL_SIZE,
     ROBOT_REMOVE_BUTTON_SIZE,
@@ -339,6 +340,20 @@ class ManagedRobotCardList(AbstractCardList[Robot]):
         self._cards_layout.setHorizontalSpacing(SPACE_SM)
         self._cards_layout.setVerticalSpacing(SPACE_SM)
         self.cards = self._cards
+        QTimer.singleShot(0, self._update_responsive_columns)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._update_responsive_columns)
+
+    def _update_responsive_columns(self):
+        available_width = self.scroll_area.viewport().width()
+        column_count = max(
+            1,
+            (available_width + SPACE_SM)
+            // (MANAGED_ROBOT_CARD_MIN_WIDTH + SPACE_SM),
+        )
+        self.set_column_count(column_count)
 
     def set_robots(self, robots):
         robots = tuple(robots)
