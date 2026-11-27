@@ -23,7 +23,7 @@ log = "0.4"
 env_logger = { version = "0.10", default-features = false, features = ["humantime"] }
 
 # Concurrency
-crossbeam-queue = { version = "0.3", default-features = false, features = ["std"] }
+# crossbeam-queue = { version = "0.3", default-features = false, features = ["std"] }
 crossbeam-channel = { version = "0.5", default-features = false, features = ["std"] }
 
 # Error handling
