@@ -108,6 +108,7 @@ class LEDControl(QWidget):
 
         layout.addStretch()
 
+
 class PowerControl(QWidget):
     """Power management controls."""
 
@@ -192,11 +193,6 @@ class PowerControl(QWidget):
         board_row.addWidget(board_restart)
 
         layout.addLayout(board_row)
-
-        # Warning
-        warn = QLabel("OFF/Restart terminates daemon!")
-        warn.setProperty("visualRole", "warning")
-        layout.addWidget(warn)
 
     def _send(self, component_id: str, action_type: str):
         self.command_requested.emit(
