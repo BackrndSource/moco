@@ -71,6 +71,7 @@ class TestTab(BaseTab):
             if settings_manager else DEFAULT_SETTINGS.sangamio_port
         )
         self.robot_session = None
+        self._test_tcp_connected = False
         self.lidar_enabled = False  # Lidar starts disabled
         self.side_brush_enabled = False
         self.main_brush_enabled = False
@@ -231,9 +232,13 @@ class TestTab(BaseTab):
                     if self.robot_manager is not None
                     else None
                 ),
+                settings_manager=self.settings_manager,
             )
             self.robot_session.sensor_data_received.connect(self._on_sensor_data)
             self.robot_session.connection_status.connect(self._on_connection_status)
+            self.robot_session.telemetry_status_changed.connect(
+                self._on_telemetry_status
+            )
             self.robot_session.start()
 
         except Exception as e:
@@ -261,6 +266,7 @@ class TestTab(BaseTab):
             self._clear_controller_input_state(self.controller_id)
             try:
                 thread.connection_status.disconnect(self._on_connection_status)
+                thread.telemetry_status_changed.disconnect(self._on_telemetry_status)
                 thread.sensor_data_received.disconnect(self._on_sensor_data)
             except (TypeError, RuntimeError):
                 pass
@@ -356,6 +362,7 @@ class TestTab(BaseTab):
         if thread is not None:
             thread.stop()
         self._using_manager_session = False
+        self._test_tcp_connected = False
         self._set_motors_off()
         self.robot_ip = None
         self.robot_connection_changed.emit(None)
@@ -386,6 +393,9 @@ class TestTab(BaseTab):
         if state.connection == "connected":
             self.connection_status_label.setText(f"Connected to {ip}")
             set_status_state(self.connection_status_label, "success")
+        elif state.connection == "no_telemetry":
+            self.connection_status_label.setText("Sin telemetría")
+            set_status_state(self.connection_status_label, "warning")
         elif state.connection == "connecting":
             self.connection_status_label.setText("Connecting to SangamIO...")
             set_status_state(self.connection_status_label, "warning")
@@ -451,6 +461,7 @@ class TestTab(BaseTab):
         """Handle connection status changes."""
         if self.robot_ip is None or self._using_manager_session:
             return
+        self._test_tcp_connected = connected
         if connected:
             self.connection_status_label.setText(f"Connected to {self.robot_ip}")
             set_status_state(self.connection_status_label, "success")
@@ -460,6 +471,19 @@ class TestTab(BaseTab):
 
         self.show_status(message, 3000)
         logger.info(message)
+
+    @pyqtSlot(str, str)
+    def _on_telemetry_status(self, status: str, message: str):
+        if self.robot_ip is None or self._using_manager_session:
+            return
+        if status == "no_telemetry":
+            self.connection_status_label.setText("Sin telemetría")
+            set_status_state(self.connection_status_label, "warning")
+            self.show_status(message)
+        elif status == "receiving" and self._test_tcp_connected:
+            self.connection_status_label.setText(f"Connected to {self.robot_ip}")
+            set_status_state(self.connection_status_label, "success")
+            self.show_status(message)
 
     def _refresh_controller_choices(self, controllers=None):
         if controllers is None:

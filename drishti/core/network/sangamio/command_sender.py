@@ -5,6 +5,7 @@ import logging
 import select
 import socket
 import struct
+import sys
 import threading
 import time
 from collections import deque
@@ -39,60 +40,115 @@ class CommandSender(QThread):
         self.host, self.port = host, int(port)
         self._running = True
         self._stop_event = threading.Event()
+        self._reconnect_requested = threading.Event()
+        self._reconnect_reason_lock = threading.Lock()
+        self._reconnect_reason = None
+        self._keepalive_update_requested = threading.Event()
+        self._applied_keepalive_settings = None
         self._condition = threading.Condition()
         self._connection_lock = threading.Lock()
         self._connected = False
         self._socket = None
         self._commands = deque()
         self._settings = settings_manager
-        self._setting_values = {
-            key: settings_manager.get(key) for key in (
-                "tcp_connect_timeout", "tcp_send_timeout", "tcp_retry_interval",
-                "command_queue_limit", "command_max_age", "command_health_interval",
-            )
-        } if settings_manager is not None else {
-            "tcp_connect_timeout": DEFAULT_SETTINGS.tcp_connect_timeout,
-            "tcp_send_timeout": DEFAULT_SETTINGS.tcp_send_timeout,
-            "tcp_retry_interval": DEFAULT_SETTINGS.tcp_retry_interval,
-            "command_queue_limit": DEFAULT_SETTINGS.command_queue_limit,
-            "command_max_age": DEFAULT_SETTINGS.command_max_age,
-            "command_health_interval": DEFAULT_SETTINGS.command_health_interval,
-        }
+        self._setting_values = (
+            {
+                key: settings_manager.get(key)
+                for key in (
+                    "tcp_connect_timeout",
+                    "tcp_send_timeout",
+                    "tcp_retry_interval",
+                    "command_queue_limit",
+                    "command_max_age",
+                    "command_health_interval",
+                    "tcp_keepalive_idle_seconds",
+                    "tcp_keepalive_interval_seconds",
+                    "tcp_keepalive_probe_count",
+                )
+            }
+            if settings_manager is not None
+            else {
+                "tcp_connect_timeout": DEFAULT_SETTINGS.tcp_connect_timeout,
+                "tcp_send_timeout": DEFAULT_SETTINGS.tcp_send_timeout,
+                "tcp_retry_interval": DEFAULT_SETTINGS.tcp_retry_interval,
+                "command_queue_limit": DEFAULT_SETTINGS.command_queue_limit,
+                "command_max_age": DEFAULT_SETTINGS.command_max_age,
+                "command_health_interval": DEFAULT_SETTINGS.command_health_interval,
+                "tcp_keepalive_idle_seconds": DEFAULT_SETTINGS.tcp_keepalive_idle_seconds,
+                "tcp_keepalive_interval_seconds": DEFAULT_SETTINGS.tcp_keepalive_interval_seconds,
+                "tcp_keepalive_probe_count": DEFAULT_SETTINGS.tcp_keepalive_probe_count,
+            }
+        )
         if settings_manager is not None:
             settings_manager.setting_changed.connect(self._on_setting_changed)
 
     def _on_setting_changed(self, key, value):
         if key in self._setting_values:
-            self._setting_values[key] = value
+            with self._condition:
+                self._setting_values[key] = value
+                if key.startswith("tcp_keepalive_"):
+                    self._keepalive_update_requested.set()
+                    self._condition.notify_all()
 
     def run(self):
         while self._running:
-            self.connection_status.emit(False, f"Connecting to {self.host}:{self.port}...")
+            self.connection_status.emit(
+                False, f"Connecting to {self.host}:{self.port}..."
+            )
             if not self._connect():
                 if self._running:
-                    self.connection_status.emit(False, "TCP connection failed; retrying...")
-                    self._stop_event.wait(self._setting_values["tcp_retry_interval"])
+                    retry_interval = self._setting_values["tcp_retry_interval"]
+                    logger.debug(
+                        "TCP connection attempt to %s:%s failed; retrying in %.2f s",
+                        self.host,
+                        self.port,
+                        retry_interval,
+                    )
+                    self.connection_status.emit(
+                        False, "TCP connection failed; retrying..."
+                    )
+                    self._stop_event.wait(retry_interval)
                 continue
-            self.connection_status.emit(True, f"Connected to {self.host} (UDP telemetry active)")
+            self.connection_status.emit(True, f"TCP connected to {self.host}")
             next_check = time.monotonic()
             while self._running or self._has_commands():
-                if not self._send_pending():
-                    if self._running:
-                        self.connection_status.emit(False, "TCP send failed; reconnecting...")
+                if self._reconnect_requested.is_set():
+                    reason = self._take_reconnect_reason()
+                    self._report_disconnected(reason, f"{reason}; reconnecting...")
                     break
+                if not self._send_pending():
+                    if self._reconnect_requested.is_set():
+                        continue
+                    if self._running:
+                        self._report_disconnected(
+                            "TCP command send failed",
+                            "TCP send failed; reconnecting...",
+                        )
+                    break
+                self._apply_keepalive_update()
                 now = time.monotonic()
                 if self._running and now >= next_check:
                     if not self._is_connected():
-                        self.connection_status.emit(False, "TCP disconnected; reconnecting...")
+                        self._report_disconnected(
+                            "TCP keepalive/socket health check failed",
+                            "TCP disconnected; reconnecting...",
+                        )
                         break
                     next_check = now + self._setting_values["command_health_interval"]
                 with self._condition:
                     if self._running and not self._commands:
-                        self._condition.wait(self._setting_values["command_health_interval"])
+                        self._condition.wait(
+                            self._setting_values["command_health_interval"]
+                        )
             self._close_socket()
             if self._running:
                 self._stop_event.wait(self._setting_values["tcp_retry_interval"])
         self._close_socket()
+
+    def _report_disconnected(self, reason: str, status_message: str):
+        """Log the loss of an established TCP connection and publish its state."""
+        logger.info("TCP disconnected from %s:%s: %s", self.host, self.port, reason)
+        self.connection_status.emit(False, status_message)
 
     def _connect(self) -> bool:
         sock = None
@@ -101,10 +157,14 @@ class CommandSender(QThread):
             sock.setblocking(False)
             result = sock.connect_ex((self.host, self.port))
             pending = {
-                errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY, errno.EINTR,
+                errno.EINPROGRESS,
+                errno.EWOULDBLOCK,
+                errno.EALREADY,
+                errno.EINTR,
                 getattr(errno, "WSAEWOULDBLOCK", 10035),
                 getattr(errno, "WSAEINPROGRESS", 10036),
-                getattr(errno, "WSAEALREADY", 10037), getattr(errno, "WSAEINTR", 10004),
+                getattr(errno, "WSAEALREADY", 10037),
+                getattr(errno, "WSAEINTR", 10004),
             }
             deadline = time.monotonic() + self._setting_values["tcp_connect_timeout"]
             if result not in (0, errno.EISCONN):
@@ -128,13 +188,19 @@ class CommandSender(QThread):
             sock.setblocking(True)
             sock.settimeout(self._setting_values["tcp_send_timeout"])
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self._configure_keepalive(sock)
             self._socket = sock
             with self._connection_lock:
                 self._connected = True
             logger.info("TCP connected to %s:%s", self.host, self.port)
             return True
         except OSError as error:
-            logger.debug("TCP connection to %s failed: %s", self.host, error)
+            logger.debug(
+                "TCP connection attempt to %s:%s failed: %s",
+                self.host,
+                self.port,
+                error,
+            )
             if sock is not None:
                 sock.close()
             self._socket = None
@@ -146,9 +212,133 @@ class CommandSender(QThread):
             if sock is None or sock.fileno() < 0:
                 return False
             readable, _, exceptional = select.select([sock], [], [sock], 0)
-            return not exceptional and not (readable and sock.recv(1, socket.MSG_PEEK) == b"")
-        except (OSError, ValueError):
+            if exceptional:
+                logger.debug("TCP socket exception reported for %s", self.host)
+                return False
+            if readable and sock.recv(1, socket.MSG_PEEK) == b"":
+                logger.debug("TCP peer closed the connection to %s", self.host)
+                return False
+            return True
+        except (OSError, ValueError) as error:
+            logger.debug("TCP liveness check failed for %s: %s", self.host, error)
             return False
+
+    def _keepalive_settings(self):
+        return (
+            self._setting_values["tcp_keepalive_idle_seconds"],
+            self._setting_values["tcp_keepalive_interval_seconds"],
+            self._setting_values["tcp_keepalive_probe_count"],
+        )
+
+    def _configure_keepalive(self, sock):
+        idle_seconds, interval_seconds, probe_count = self._keepalive_settings()
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        except OSError:
+            logger.exception("Could not enable TCP keepalive for %s", self.host)
+            return
+
+        if sys.platform == "win32":
+            control_code = getattr(socket, "SIO_KEEPALIVE_VALS", None)
+            if control_code is not None and hasattr(sock, "ioctl"):
+                try:
+                    sock.ioctl(
+                        control_code,
+                        (
+                            1,
+                            int(idle_seconds * 1000),
+                            int(interval_seconds * 1000),
+                        ),
+                    )
+                except (OSError, TypeError, ValueError):
+                    logger.exception(
+                        "Could not configure Windows TCP keepalive timers for %s",
+                        self.host,
+                    )
+            else:
+                logger.debug(
+                    "Windows socket API does not expose per-socket keepalive timers"
+                )
+            probe_option = getattr(socket, "TCP_KEEPCNT", None)
+            if probe_option is not None:
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, probe_option, int(probe_count))
+                except OSError:
+                    logger.debug(
+                        "Could not set the Windows TCP keepalive probe count for %s",
+                        self.host,
+                        exc_info=True,
+                    )
+            else:
+                logger.debug(
+                    "Windows socket API does not expose a per-socket keepalive probe count"
+                )
+        else:
+            idle_option = getattr(
+                socket, "TCP_KEEPIDLE", getattr(socket, "TCP_KEEPALIVE", None)
+            )
+            options = (
+                (idle_option, idle_seconds),
+                (getattr(socket, "TCP_KEEPINTVL", None), interval_seconds),
+                (getattr(socket, "TCP_KEEPCNT", None), probe_count),
+            )
+            for option, value in options:
+                if option is None:
+                    continue
+                try:
+                    sock.setsockopt(socket.IPPROTO_TCP, option, int(value))
+                except OSError:
+                    logger.debug(
+                        "Could not set TCP keepalive option %s for %s",
+                        option,
+                        self.host,
+                        exc_info=True,
+                    )
+
+        self._applied_keepalive_settings = (
+            idle_seconds,
+            interval_seconds,
+            probe_count,
+        )
+        logger.debug(
+            "TCP keepalive configured for %s: idle=%ss interval=%ss probes=%s",
+            self.host,
+            idle_seconds,
+            interval_seconds,
+            probe_count,
+        )
+
+    def _apply_keepalive_update(self):
+        if not self._keepalive_update_requested.is_set():
+            return
+        self._keepalive_update_requested.clear()
+        sock = self._socket
+        if sock is None:
+            return
+        settings = self._keepalive_settings()
+        if settings != self._applied_keepalive_settings:
+            self._configure_keepalive(sock)
+
+    def request_reconnect(self, reason: str):
+        """Request a thread-owned socket close and automatic reconnect."""
+        with self._connection_lock:
+            if not self._running:
+                return
+            with self._reconnect_reason_lock:
+                self._reconnect_reason = str(reason)
+                self._reconnect_requested.set()
+            self._connected = False
+        with self._condition:
+            self._commands.clear()
+            self._condition.notify_all()
+        logger.debug("Requested TCP reconnect for %s: %s", self.host, reason)
+
+    def _take_reconnect_reason(self):
+        with self._reconnect_reason_lock:
+            reason = self._reconnect_reason or "Connection health check failed"
+            self._reconnect_reason = None
+            self._reconnect_requested.clear()
+            return reason
 
     def _close_socket(self):
         sock, self._socket = self._socket, None
@@ -202,16 +392,21 @@ class CommandSender(QThread):
             )
             kind = "drive_config" if is_drive_config else "other"
             with self._connection_lock:
-                if not self._connected or not self._running:
+                if (
+                    not self._connected
+                    or not self._running
+                    or self._reconnect_requested.is_set()
+                ):
                     return False
                 with self._condition:
                     if is_drive_config:
                         self._commands = deque(
-                            item
-                            for item in self._commands
-                            if item[1] != "drive_config"
+                            item for item in self._commands if item[1] != "drive_config"
                         )
-                    if len(self._commands) >= self._setting_values["command_queue_limit"]:
+                    if (
+                        len(self._commands)
+                        >= self._setting_values["command_queue_limit"]
+                    ):
                         if not is_safety_command:
                             return False
                         self._commands.clear()
@@ -233,6 +428,8 @@ class CommandSender(QThread):
 
     def _send_pending(self) -> bool:
         while True:
+            if self._reconnect_requested.is_set():
+                return False
             with self._condition:
                 if not self._commands:
                     return True

@@ -3,6 +3,7 @@
 import logging
 import socket
 import threading
+import time
 
 from PyQt5.QtCore import QThread, pyqtSignal
 from core.settings.model import DEFAULT_SETTINGS
@@ -27,6 +28,7 @@ class TelemetryReceiver(QThread):
         if settings_manager is not None:
             settings_manager.setting_changed.connect(self._on_setting_changed)
         self._subscribers = {}
+        self._last_packet_at = {}
         self._subscribers_lock = threading.RLock()
 
     def register(self, host: str, session) -> bool:
@@ -36,12 +38,19 @@ class TelemetryReceiver(QThread):
             if current is not None and current is not session:
                 return False
             self._subscribers[host] = session
+            self._last_packet_at.pop(host, None)
             return True
 
     def unregister(self, host: str, session):
         with self._subscribers_lock:
             if self._subscribers.get(host) is session:
                 del self._subscribers[host]
+                self._last_packet_at.pop(host, None)
+
+    def last_packet_received_at(self, host: str) -> float | None:
+        """Return the monotonic arrival time of the last packet from a host."""
+        with self._subscribers_lock:
+            return self._last_packet_at.get(host)
 
     def run(self):
         udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -64,6 +73,8 @@ class TelemetryReceiver(QThread):
 
                 with self._subscribers_lock:
                     session = self._subscribers.get(address[0])
+                    if session is not None:
+                        self._last_packet_at[address[0]] = time.monotonic()
                 if session is not None:
                     try:
                         session.enqueue_datagram(packet)

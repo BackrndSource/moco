@@ -151,6 +151,7 @@ class ManagedRobotCard(QFrame):
         status_text = {
             "connecting": "Conectando…",
             "connected": "Conectado",
+            "no_telemetry": "Sin telemetría",
             "disconnected": "Sin conexión",
         }.get(state.connection, state.message or "Sin conexión")
         self._set_connection_status(status_text, state.connection)
@@ -297,6 +298,7 @@ class ManagedRobotCard(QFrame):
         status_state = {
             "connecting": "warning",
             "connected": "success",
+            "no_telemetry": "warning",
             "disconnected": "error",
         }.get(state, "error")
         self.connection_label.setText(text)

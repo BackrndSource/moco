@@ -29,9 +29,7 @@ def run():
     try:
         window = MainWindow()
         window.show()
-        logger.info("Sensor mode started")
         sys.exit(app.exec_())
-
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
         sys.exit(0)

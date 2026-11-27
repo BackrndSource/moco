@@ -25,6 +25,10 @@ class _RobotRuntime:
     motion: MotionControlLogic
     state: RobotRuntimeState
     controller_ids: set[str]
+    tcp_connection: str = "connecting"
+    tcp_message: str = "Conectando a SangamIO..."
+    telemetry_health: str = "waiting"
+    telemetry_message: str = "Esperando telemetría UDP"
 
 
 class RobotManager(QObject):
@@ -161,6 +165,10 @@ class RobotManager(QObject):
         self._session_ips[session] = ip
 
         session.connection_status.connect(self._on_session_connection_status)
+        session.telemetry_status_changed.connect(
+            lambda status, message, robot_ip=ip:
+                self._on_session_telemetry_status(robot_ip, status, message)
+        )
         session.sensor_data_received.connect(self._on_session_sensor_data)
         motion.velocity_changed.connect(
             lambda linear, angular, robot_ip=ip: self.send_command(
@@ -304,13 +312,37 @@ class RobotManager(QObject):
         if runtime is None:
             return
         if connected:
-            status = "connected"
+            runtime.tcp_connection = "connected"
         elif message.lower().startswith("connecting"):
-            status = "connecting"
+            runtime.tcp_connection = "connecting"
         else:
-            status = "disconnected"
+            runtime.tcp_connection = "disconnected"
+        runtime.tcp_message = message
+        self._publish_connection_state(ip, runtime)
+
+    def _on_session_telemetry_status(self, ip: str, status: str, message: str):
+        runtime = self._runtime.get(ip)
+        if runtime is None:
+            return
+        runtime.telemetry_health = status
+        runtime.telemetry_message = message
+        self._publish_connection_state(ip, runtime)
+
+    def _publish_connection_state(self, ip: str, runtime: _RobotRuntime):
+        if runtime.tcp_connection == "disconnected":
+            connection = "disconnected"
+            message = runtime.tcp_message
+        elif runtime.tcp_connection == "connecting":
+            connection = "connecting"
+            message = runtime.tcp_message
+        elif runtime.telemetry_health == "no_telemetry":
+            connection = "no_telemetry"
+            message = runtime.telemetry_message
+        else:
+            connection = "connected"
+            message = runtime.tcp_message
         runtime.state = RobotRuntimeState(
-            connection=status,
+            connection=connection,
             message=message,
             battery_level=runtime.state.battery_level,
             battery_voltage=runtime.state.battery_voltage,
