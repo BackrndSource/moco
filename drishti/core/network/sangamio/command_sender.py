@@ -2,6 +2,7 @@
 
 import errno
 import logging
+import math
 import select
 import socket
 import struct
@@ -246,8 +247,8 @@ class CommandSender(QThread):
                         control_code,
                         (
                             1,
-                            int(idle_seconds * 1000),
-                            int(interval_seconds * 1000),
+                            math.ceil(idle_seconds * 1000),
+                            math.ceil(interval_seconds * 1000),
                         ),
                     )
                 except (OSError, TypeError, ValueError):
@@ -278,8 +279,11 @@ class CommandSender(QThread):
                 socket, "TCP_KEEPIDLE", getattr(socket, "TCP_KEEPALIVE", None)
             )
             options = (
-                (idle_option, idle_seconds),
-                (getattr(socket, "TCP_KEEPINTVL", None), interval_seconds),
+                (idle_option, math.ceil(idle_seconds)),
+                (
+                    getattr(socket, "TCP_KEEPINTVL", None),
+                    math.ceil(interval_seconds),
+                ),
                 (getattr(socket, "TCP_KEEPCNT", None), probe_count),
             )
             for option, value in options:
@@ -301,7 +305,7 @@ class CommandSender(QThread):
             probe_count,
         )
         logger.debug(
-            "TCP keepalive configured for %s: idle=%ss interval=%ss probes=%s",
+            "TCP keepalive configured for %s: idle=%.2fs interval=%.2fs probes=%s",
             self.host,
             idle_seconds,
             interval_seconds,
