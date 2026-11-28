@@ -103,8 +103,7 @@ it with another firmware build.
 
 ```bash
 # Deploy binary (device lacks sftp-server, use cat over SSH)
-cat target/armv7-unknown-linux-musleabihf/release/sangam-io | \
-  ssh root@vacuum "cat > /usr/sbin/sangamio && chmod +x /usr/sbin/sangamio"
+cat target/armv7-unknown-linux-musleabihf/release/sangam-io | ssh root@vacuum "cat > /usr/sbin/sangamio && chmod +x /usr/sbin/sangamio"
 
 # Deploy configuration
 ssh root@vacuum "cat > /etc/sangamio.toml" < sangamio.toml
