@@ -1,4 +1,4 @@
-"""Shared composition for Drishti tab pages."""
+"""Shared composition for tab pages."""
 
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 

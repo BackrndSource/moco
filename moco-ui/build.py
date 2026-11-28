@@ -1,4 +1,4 @@
-"""Build and zip a platform-specific, offline Drishti bundle."""
+"""Build and zip a platform-specific, offline Moco UI bundle."""
 
 import platform
 import struct
@@ -9,6 +9,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent
+APPLICATION_NAME = "MocoUI"
+ARCHIVE_PREFIX = "moco-ui"
 
 
 def _platform_tag() -> str:
@@ -31,7 +33,7 @@ def build():
     platform_tag = _platform_tag()
     platform_output = ROOT / "dist" / platform_tag
     work_dir = ROOT / "build" / platform_tag
-    archive_path = ROOT / "dist" / f"Drishti-{platform_tag}.zip"
+    archive_path = ROOT / "dist" / f"{ARCHIVE_PREFIX}-{platform_tag}.zip"
 
     subprocess.run(
         [
@@ -44,13 +46,13 @@ def build():
             str(platform_output),
             "--workpath",
             str(work_dir),
-            str(ROOT / "drishti.spec"),
+            str(ROOT / "moco-ui.spec"),
         ],
         cwd=ROOT,
         check=True,
     )
 
-    application_dir = platform_output / "Drishti"
+    application_dir = platform_output / APPLICATION_NAME
     if not application_dir.is_dir():
         raise FileNotFoundError(f"PyInstaller output not found: {application_dir}")
 

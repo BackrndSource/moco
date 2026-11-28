@@ -41,7 +41,7 @@ application = EXE(
     analysis.scripts,
     [],
     exclude_binaries=True,
-    name="Drishti",
+    name="MocoUI",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -55,5 +55,5 @@ bundle = COLLECT(
     analysis.datas,
     strip=False,
     upx=False,
-    name="Drishti",
+    name="MocoUI",
 )

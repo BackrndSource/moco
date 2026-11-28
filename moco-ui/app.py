@@ -22,7 +22,7 @@ def run():
 
     app = QApplication(sys.argv)
     app.setOrganizationName("BackrndSource")
-    app.setApplicationName("CRL-200S Robot Motion Control")
+    app.setApplicationName("Moco UI")
     app.setStyle("Fusion")
     apply_theme(app)
 
@@ -40,7 +40,7 @@ def run():
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(description="CRL-200S Robot Motion Control")
+    parser = argparse.ArgumentParser(description="Moco UI - Robot Motion Control")
     parser.add_argument(
         "--verbose", "-v", action="store_true", help="Enable verbose logging"
     )

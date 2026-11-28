@@ -28,7 +28,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("CRL-200S Robot Motion Control")
+        self.setWindowTitle("Moco UI - Robot Motion Control")
         self.resize(1100, 800)
         self.settings_manager = AppSettingsManager(self)
         self.robot_manager = RobotManager(
