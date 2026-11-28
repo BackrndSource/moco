@@ -57,11 +57,11 @@ class CommandSender(QThread):
                 key: settings_manager.get(key)
                 for key in (
                     "tcp_connect_timeout",
-                    "tcp_send_timeout",
+                    "command_tcp_send_timeout",
                     "tcp_retry_interval",
                     "command_queue_limit",
                     "command_max_age",
-                    "command_health_interval",
+                    "tcp_socket_check_interval",
                     "tcp_keepalive_idle_seconds",
                     "tcp_keepalive_interval_seconds",
                     "tcp_keepalive_probe_count",
@@ -70,11 +70,11 @@ class CommandSender(QThread):
             if settings_manager is not None
             else {
                 "tcp_connect_timeout": DEFAULT_SETTINGS.tcp_connect_timeout,
-                "tcp_send_timeout": DEFAULT_SETTINGS.tcp_send_timeout,
+                "command_tcp_send_timeout": DEFAULT_SETTINGS.command_tcp_send_timeout,
                 "tcp_retry_interval": DEFAULT_SETTINGS.tcp_retry_interval,
                 "command_queue_limit": DEFAULT_SETTINGS.command_queue_limit,
                 "command_max_age": DEFAULT_SETTINGS.command_max_age,
-                "command_health_interval": DEFAULT_SETTINGS.command_health_interval,
+                "tcp_socket_check_interval": DEFAULT_SETTINGS.tcp_socket_check_interval,
                 "tcp_keepalive_idle_seconds": DEFAULT_SETTINGS.tcp_keepalive_idle_seconds,
                 "tcp_keepalive_interval_seconds": DEFAULT_SETTINGS.tcp_keepalive_interval_seconds,
                 "tcp_keepalive_probe_count": DEFAULT_SETTINGS.tcp_keepalive_probe_count,
@@ -135,11 +135,11 @@ class CommandSender(QThread):
                             "TCP disconnected; reconnecting...",
                         )
                         break
-                    next_check = now + self._setting_values["command_health_interval"]
+                    next_check = now + self._setting_values["tcp_socket_check_interval"]
                 with self._condition:
                     if self._running and not self._commands:
                         self._condition.wait(
-                            self._setting_values["command_health_interval"]
+                            self._setting_values["tcp_socket_check_interval"]
                         )
             self._close_socket()
             if self._running:
@@ -187,7 +187,7 @@ class CommandSender(QThread):
                             raise OSError(error, "TCP connect failed")
                         break
             sock.setblocking(True)
-            sock.settimeout(self._setting_values["tcp_send_timeout"])
+            sock.settimeout(self._setting_values["command_tcp_send_timeout"])
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._configure_keepalive(sock)
             self._socket = sock

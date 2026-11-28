@@ -41,7 +41,7 @@ class MotionControlWidget(QWidget):
     def __init__(
         self,
         parent=None,
-        stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
+        command_stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_COMMAND_STOP_REPEAT_INTERVAL_MS,
         logic: MotionControlLogic | None = None,
         joystick_size: int = MOTION_JOYSTICK_SIZE,
         button_height: int = MOTION_BUTTON_HEIGHT,
@@ -54,7 +54,7 @@ class MotionControlWidget(QWidget):
         self.directional_pad = None
         self._panel_source = f"panel:{id(self)}"
         self.logic = logic or MotionControlLogic(
-            self, stop_repeat_interval_ms=stop_repeat_interval_ms
+            self, command_stop_repeat_interval_ms=command_stop_repeat_interval_ms
         )
         self._connect_logic(self.logic)
         self._setup_ui()

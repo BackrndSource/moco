@@ -35,23 +35,29 @@ class MotionControlLogic(QObject):
     MAX_LINEAR_VELOCITY = DEFAULT_SETTINGS.max_linear_velocity_default
     MAX_ANGULAR_VELOCITY = DEFAULT_SETTINGS.max_angular_velocity_default
     DEFAULT_SPEED_PERCENT = DEFAULT_SETTINGS.default_speed_percent
-    DEFAULT_STOP_REPEAT_INTERVAL_MS = DEFAULT_SETTINGS.stop_repeat_interval_ms
+    DEFAULT_COMMAND_STOP_REPEAT_INTERVAL_MS = (
+        DEFAULT_SETTINGS.command_stop_repeat_interval_ms
+    )
     RAMP_UPDATE_INTERVAL_MS = 20
 
     def __init__(
         self,
         parent=None,
-        stop_repeat_interval_ms: int | None = None,
+        command_stop_repeat_interval_ms: int | None = None,
         max_linear_velocity: float | None = None,
         max_angular_velocity: float | None = None,
         default_speed_percent: int | None = None,
     ):
-        stop_repeat_interval_ms = (DEFAULT_SETTINGS.stop_repeat_interval_ms if stop_repeat_interval_ms is None else stop_repeat_interval_ms)
+        command_stop_repeat_interval_ms = (
+            DEFAULT_SETTINGS.command_stop_repeat_interval_ms
+            if command_stop_repeat_interval_ms is None
+            else command_stop_repeat_interval_ms
+        )
         max_linear_velocity = (DEFAULT_SETTINGS.max_linear_velocity_default if max_linear_velocity is None else max_linear_velocity)
         max_angular_velocity = (DEFAULT_SETTINGS.max_angular_velocity_default if max_angular_velocity is None else max_angular_velocity)
         default_speed_percent = (DEFAULT_SETTINGS.default_speed_percent if default_speed_percent is None else default_speed_percent)
-        if stop_repeat_interval_ms <= 0:
-            raise ValueError("stop_repeat_interval_ms must be greater than zero")
+        if command_stop_repeat_interval_ms <= 0:
+            raise ValueError("command_stop_repeat_interval_ms must be greater than zero")
         super().__init__(parent)
         self.MAX_LINEAR_VELOCITY = float(max_linear_velocity)
         self.MAX_ANGULAR_VELOCITY = float(max_angular_velocity)
@@ -71,7 +77,7 @@ class MotionControlLogic(QObject):
         self._velocity = (0.0, 0.0)
 
         self._stop_timer = QTimer(self)
-        self._stop_timer.setInterval(stop_repeat_interval_ms)
+        self._stop_timer.setInterval(command_stop_repeat_interval_ms)
         self._stop_timer.timeout.connect(self._send_repeated_stop)
 
         self._ramp_timer = QTimer(self)

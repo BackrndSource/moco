@@ -44,12 +44,12 @@ class ControlPanel(QWidget):
     def __init__(
         self,
         parent=None,
-        stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_STOP_REPEAT_INTERVAL_MS,
+        command_stop_repeat_interval_ms: int = MotionControlLogic.DEFAULT_COMMAND_STOP_REPEAT_INTERVAL_MS,
         motion_logic: MotionControlLogic | None = None,
     ):
         super().__init__(parent)
         self.setFixedWidth(CONTROL_PANEL_WIDTH)
-        self.stop_repeat_interval_ms = stop_repeat_interval_ms
+        self.command_stop_repeat_interval_ms = command_stop_repeat_interval_ms
         self.motion_logic = motion_logic
         self._setup_ui()
 
@@ -76,7 +76,7 @@ class ControlPanel(QWidget):
         self.motion_group = QGroupBox("Control de movimiento")
         motion_layout = QVBoxLayout(self.motion_group)
         self.motion_control = MotionControlWidget(
-            stop_repeat_interval_ms=self.stop_repeat_interval_ms,
+            command_stop_repeat_interval_ms=self.command_stop_repeat_interval_ms,
             logic=self.motion_logic,
         )
         self.motion_control.motor_command_requested.connect(
