@@ -1,0 +1,11 @@
+# Mantener los mismos linkers y flags de CPU que sangam-io.
+# Usa el target que coincida con la libc instalada en el robot.
+
+[target.armv7-unknown-linux-musleabihf]
+linker = "armv7-unknown-linux-musleabihf-gcc"
+rustflags = ["-C", "target-cpu=cortex-a7"]
+
+# El firmware stock de Roborock S5 Max usa glibc/gnueabihf.
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
+rustflags = ["-C", "target-cpu=cortex-a7"]
