@@ -265,17 +265,19 @@ class LanDiscoveryTab(BaseTab):
             f"Buscando en {network} (TCP {self.port} y TCP 22)..."
         )
 
-        managed_ips = (
-            {robot.ip for robot in self.robot_manager.robots}
-            if self.robot_manager is not None
-            else set()
-        )
-        managed_ips.update(self._external_excluded_ips)
+        # excluded_ips = (
+        #     {robot.ip for robot in self.robot_manager.robots}
+        #     if self.robot_manager is not None
+        #     else set()
+        # )
+        # excluded_ips.update(self._external_excluded_ips)
+        excluded_ips = set()
+        
         self.discovery_thread = LanDiscoveryWorker(
             network,
             self.local_ip,
             port=self.port,
-            excluded_ips=managed_ips,
+            excluded_ips=excluded_ips,
             timeout=self.settings_manager.get("lan_scan_timeout") if self.settings_manager else DEFAULT_SETTINGS.lan_scan_timeout,
             max_hosts=self.settings_manager.get("lan_max_hosts") if self.settings_manager else DEFAULT_SETTINGS.lan_max_hosts,
             max_concurrency=self.settings_manager.get("lan_max_concurrency") if self.settings_manager else DEFAULT_SETTINGS.lan_max_concurrency,
