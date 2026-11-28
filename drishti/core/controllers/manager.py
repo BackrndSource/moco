@@ -8,6 +8,7 @@ from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 
 from core.settings.model import DEFAULT_SETTINGS
+from .motion_ramp import DEFAULT_MOTION_RAMP, MotionRampConfig
 from .store import ControllerConfigStore
 from .sdl_input import SDLInput
 from .models import (
@@ -175,6 +176,83 @@ class ControllerManager(QObject):
             return
         self._save_config()
         self.controllers_changed.emit()
+
+    def set_controller_motion_ramps(
+        self,
+        controller_id: str,
+        linear: MotionRampConfig,
+        angular: MotionRampConfig,
+    ):
+        controller = self._controllers.get(controller_id)
+        if controller is None:
+            raise ValueError(f"Unknown controller: {controller_id}")
+        previous_ramps = (controller.linear_ramp, controller.angular_ramp)
+        controller.set_motion_ramps(linear, angular)
+        if previous_ramps == (controller.linear_ramp, controller.angular_ramp):
+            return
+        self._save_config()
+        self.controllers_changed.emit()
+
+    def reset_controller_to_defaults(self, controller_id: str):
+        """Restore one controller profile without changing other profiles."""
+        controller = self._controllers.get(controller_id)
+        if controller is None:
+            raise ValueError(f"Unknown controller: {controller_id}")
+
+        linear, angular = self._default_velocity_limits()
+        custom_name_changed = controller.custom_name is not None
+        limits_changed = (
+            controller.max_linear_velocity != linear
+            or controller.max_angular_velocity != angular
+        )
+        ramps_changed = (
+            controller.linear_ramp != DEFAULT_MOTION_RAMP
+            or controller.angular_ramp != DEFAULT_MOTION_RAMP
+        )
+        joystick_changed = False
+        if isinstance(controller, JoystickController):
+            defaults = JoystickController(
+                controller.id,
+                controller.name,
+                controller.vendor_id,
+                controller.product_id,
+                available_axes=controller.available_axes,
+                input_id=controller.input_id,
+            )
+            joystick_changed = (
+                controller.axis_mapping != defaults.axis_mapping
+                or controller.inverted_axes
+                or controller.action_bindings
+            )
+        keyboard_bindings_changed = (
+            controller.controller_type is ControllerType.KEYBOARD
+            and self._keyboard_bindings != DEFAULT_KEY_BINDINGS
+        )
+
+        if not any(
+            (
+                custom_name_changed,
+                limits_changed,
+                ramps_changed,
+                joystick_changed,
+                keyboard_bindings_changed,
+            )
+        ):
+            return False
+
+        controller.custom_name = None
+        self._custom_names.pop(controller_id, None)
+        controller.set_velocity_limits(linear, angular)
+        controller.set_motion_ramps(DEFAULT_MOTION_RAMP, DEFAULT_MOTION_RAMP)
+        if isinstance(controller, JoystickController):
+            controller.set_mapping(defaults.axis_mapping, set())
+            controller.set_action_bindings({})
+        if controller.controller_type is ControllerType.KEYBOARD:
+            self._keyboard_bindings = dict(DEFAULT_KEY_BINDINGS)
+
+        self._save_config()
+        self.controllers_changed.emit()
+        return True
 
     def set_joystick_input_enabled(
         self, enabled: bool, controller_id: str | None = None
@@ -486,6 +564,7 @@ class ControllerManager(QObject):
                 if controller_id != "system:keyboard":
                     raise ValueError("Keyboard profile uses an invalid controller ID")
                 linear, angular = self._default_velocity_limits()
+                linear_ramp, angular_ramp = self._motion_ramps_from_config(profile)
                 controller = KeyboardController(
                     controller_id,
                     "Teclado del sistema",
@@ -495,6 +574,8 @@ class ControllerManager(QObject):
                     max_angular_velocity=profile.get(
                         "max_angular_velocity", angular
                     ),
+                    linear_ramp=linear_ramp,
+                    angular_ramp=angular_ramp,
                 )
                 controller.custom_name = self._custom_names.get(controller_id)
                 self._controllers[controller_id] = controller
@@ -513,6 +594,7 @@ class ControllerManager(QObject):
                 raise ValueError(
                     f"Invalid joystick action bindings in profile {controller_id!r}"
                 )
+            linear_ramp, angular_ramp = self._motion_ramps_from_config(profile)
             controller = JoystickController(
                 controller_id,
                 name,
@@ -535,9 +617,21 @@ class ControllerManager(QObject):
                 max_angular_velocity=profile.get(
                     "max_angular_velocity", self._default_velocity_limits()[1]
                 ),
+                linear_ramp=linear_ramp,
+                angular_ramp=angular_ramp,
             )
             controller.custom_name = self._custom_names.get(controller_id)
             self._controllers[controller_id] = controller
+
+    @staticmethod
+    def _motion_ramps_from_config(profile):
+        ramps = profile.get("motion_ramps", {})
+        if not isinstance(ramps, dict):
+            raise ValueError("Controller motion ramps must be an object")
+        return (
+            MotionRampConfig.from_config(ramps.get("linear")),
+            MotionRampConfig.from_config(ramps.get("angular")),
+        )
 
     @staticmethod
     def _is_usb_id(value) -> bool:
@@ -562,6 +656,10 @@ class ControllerManager(QObject):
                 "product_id": controller.product_id,
                 "max_linear_velocity": controller.max_linear_velocity,
                 "max_angular_velocity": controller.max_angular_velocity,
+                "motion_ramps": {
+                    "linear": controller.linear_ramp.to_config(),
+                    "angular": controller.angular_ramp.to_config(),
+                },
             }
             if isinstance(controller, JoystickController):
                 profile["axis_mapping"] = controller.axis_mapping

@@ -198,7 +198,7 @@ class ManagedRobotCard(QFrame):
             or (isinstance(controller, JoystickController) and controller.connected)
         ]
         for index, controller in enumerate(available):
-            self._set_controller_velocity_limits(controller)
+            self._set_controller_motion_profile(controller)
             checkbox = ControllerAssignmentCheckBox(controller.display_name)
             checkbox.setObjectName("controllerAssignmentCard")
             checkbox.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -237,7 +237,7 @@ class ManagedRobotCard(QFrame):
     def set_controller_actions(self, controller_id: str, actions):
         controller = self._controller_profiles.get(controller_id)
         if controller is not None:
-            self._set_controller_velocity_limits(controller)
+            self._set_controller_motion_profile(controller)
         actions = set(actions)
         previous = self._controller_actions.get(controller_id, set())
         source = f"controller:{controller_id}"
@@ -254,7 +254,7 @@ class ManagedRobotCard(QFrame):
         if controller.id not in self._assigned_controller_ids:
             return
         self._controller_profiles[controller.id] = controller
-        self._set_controller_velocity_limits(controller)
+        self._set_controller_motion_profile(controller)
 
         def mapped_value(action_name: str) -> float:
             axis = controller.axis_mapping.get(action_name)
@@ -277,7 +277,7 @@ class ManagedRobotCard(QFrame):
             f"controller:{controller.id}:axes", turn, forward
         )
 
-    def _set_controller_velocity_limits(self, controller):
+    def _set_controller_motion_profile(self, controller):
         logic = self.motion_control.logic
         linear = controller.max_linear_velocity
         angular = controller.max_angular_velocity
@@ -286,6 +286,11 @@ class ManagedRobotCard(QFrame):
         )
         logic.set_source_velocity_limits(
             f"controller:{controller.id}:axes", linear, angular
+        )
+        logic.set_source_ramp_configs(
+            f"controller:{controller.id}",
+            controller.linear_ramp,
+            controller.angular_ramp,
         )
 
     def clear_controller(self, controller_id: str):

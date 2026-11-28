@@ -1,7 +1,10 @@
 """Per-robot motion priority and safety behavior shared by motion panels."""
 
+import time
+
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
+from core.controllers.motion_ramp import DEFAULT_MOTION_RAMP, MotionRampConfig
 from core.settings.model import DEFAULT_SETTINGS
 from ..controllers.models import ControllerAction
 
@@ -33,6 +36,7 @@ class MotionControlLogic(QObject):
     MAX_ANGULAR_VELOCITY = DEFAULT_SETTINGS.max_angular_velocity_default
     DEFAULT_SPEED_PERCENT = DEFAULT_SETTINGS.default_speed_percent
     DEFAULT_STOP_REPEAT_INTERVAL_MS = DEFAULT_SETTINGS.stop_repeat_interval_ms
+    RAMP_UPDATE_INTERVAL_MS = 20
 
     def __init__(
         self,
@@ -59,12 +63,20 @@ class MotionControlLogic(QObject):
         self._emergency_stop_sources: set[str] = set()
         self._joystick_inputs: dict[str, tuple[int, float, float]] = {}
         self._source_velocity_limits: dict[str, tuple[float, float]] = {}
+        self._source_ramp_configs: dict[
+            str, tuple[MotionRampConfig, MotionRampConfig]
+        ] = {}
+        self._ramp_started_at: dict[tuple[str, str], float] = {}
         self._input_order = 0
         self._velocity = (0.0, 0.0)
 
         self._stop_timer = QTimer(self)
         self._stop_timer.setInterval(stop_repeat_interval_ms)
         self._stop_timer.timeout.connect(self._send_repeated_stop)
+
+        self._ramp_timer = QTimer(self)
+        self._ramp_timer.setInterval(self.RAMP_UPDATE_INTERVAL_MS)
+        self._ramp_timer.timeout.connect(self._resolve_movement)
 
     @property
     def velocity(self) -> tuple[float, float]:
@@ -104,17 +116,25 @@ class MotionControlLogic(QObject):
         if action in self.MOVEMENT_ACTIONS:
             if self._emergency_stop_sources:
                 return True
+            axis = self._axis_for_action(action)
+            previous_direction = self._source_axis_direction(source, axis)
             sources = self._action_sources.setdefault(action, set())
             was_active = bool(sources)
+            source_was_active = source in sources
             if pressed:
                 sources.add(source)
             else:
                 sources.discard(source)
+            source_is_active = source in sources
             is_active = bool(sources)
             if not sources:
                 self._action_sources.pop(action, None)
+            current_direction = self._source_axis_direction(source, axis)
+            if previous_direction != current_direction:
+                self._set_ramp_start(source, axis, current_direction)
             if was_active != is_active:
                 self.direction_state_changed.emit(action.value, is_active)
+            if source_was_active != source_is_active:
                 self._resolve_movement()
             return True
 
@@ -156,6 +176,7 @@ class MotionControlLogic(QObject):
 
     def _on_stop_state_changed(self, active: bool):
         if active:
+            self._pause_digital_ramps()
             if not self._emergency_stop_sources:
                 self._emit_velocity(0.0, 0.0, force=True)
                 self._stop_timer.start()
@@ -166,6 +187,7 @@ class MotionControlLogic(QObject):
     def _on_emergency_stop_state_changed(self, active: bool):
         if active:
             self._stop_timer.stop()
+            self._pause_digital_ramps()
             self._clear_directions()
             self._joystick_inputs.clear()
             self.joystick_input_changed.emit(0.0, 0.0)
@@ -199,6 +221,11 @@ class MotionControlLogic(QObject):
         source = str(source).strip()
         if not source:
             return
+        self._ramp_started_at = {
+            key: started_at
+            for key, started_at in self._ramp_started_at.items()
+            if key[0] != source
+        }
         for action in self.MOVEMENT_ACTIONS:
             sources = self._action_sources.get(action)
             if not sources or source not in sources:
@@ -249,8 +276,76 @@ class MotionControlLogic(QObject):
         source = str(source).strip()
         if not source:
             return
-        self._source_velocity_limits[source] = (float(linear), float(angular))
+        limits = (float(linear), float(angular))
+        if self._source_velocity_limits.get(source) == limits:
+            return
+        self._source_velocity_limits[source] = limits
         self._resolve_movement()
+
+    def set_source_ramp_configs(
+        self,
+        source: str,
+        linear: MotionRampConfig,
+        angular: MotionRampConfig,
+    ):
+        """Set per-axis digital ramp profiles for one controller source."""
+        source = str(source).strip()
+        if not source:
+            return
+        configs = (linear, angular)
+        if any(not isinstance(config, MotionRampConfig) for config in configs):
+            raise ValueError("Source ramp profiles must be valid motion ramp configs")
+        if self._source_ramp_configs.get(source) == configs:
+            return
+        self._source_ramp_configs[source] = configs
+        now = time.monotonic() * 1000.0
+        for axis in ("linear", "angular"):
+            if self._source_axis_direction(source, axis):
+                self._ramp_started_at[(source, axis)] = now
+        self._resolve_movement()
+
+    @staticmethod
+    def _axis_for_action(action: ControllerAction) -> str:
+        if action in (
+            ControllerAction.MOVE_FORWARD,
+            ControllerAction.MOVE_BACKWARD,
+        ):
+            return "linear"
+        return "angular"
+
+    def _source_axis_direction(self, source: str, axis: str) -> int:
+        positive, negative = (
+            (ControllerAction.MOVE_FORWARD, ControllerAction.MOVE_BACKWARD)
+            if axis == "linear"
+            else (ControllerAction.TURN_LEFT, ControllerAction.TURN_RIGHT)
+        )
+        return int(source in self._action_sources.get(positive, ())) - int(
+            source in self._action_sources.get(negative, ())
+        )
+
+    def _set_ramp_start(self, source: str, axis: str, direction: int):
+        key = (source, axis)
+        if direction:
+            self._ramp_started_at[key] = time.monotonic() * 1000.0
+        else:
+            self._ramp_started_at.pop(key, None)
+
+    def _ramp_config_for(self, source: str, axis: str) -> MotionRampConfig:
+        configs = self._source_ramp_configs.get(source)
+        if configs is None:
+            return DEFAULT_MOTION_RAMP
+        return configs[0] if axis == "linear" else configs[1]
+
+    def _ramp_multiplier(self, source: str, axis: str, now: float) -> float:
+        config = self._ramp_config_for(source, axis)
+        if not config.enabled:
+            return 1.0
+        started_at = self._ramp_started_at.setdefault((source, axis), now)
+        return config.value_at(now - started_at)
+
+    def _pause_digital_ramps(self):
+        self._ramp_timer.stop()
+        self._ramp_started_at.clear()
 
     def _velocity_limits_for(self, source: str) -> tuple[float, float]:
         return self._source_velocity_limits.get(
@@ -267,6 +362,7 @@ class MotionControlLogic(QObject):
         self.motor_enabled = enabled
         self.motor_state_changed.emit(enabled)
         if not enabled:
+            self._pause_digital_ramps()
             self._emit_velocity(0.0, 0.0, force=True)
             self.motor_command_requested.emit(False)
         else:
@@ -274,6 +370,7 @@ class MotionControlLogic(QObject):
             self._resolve_movement()
 
     def _clear_directions(self):
+        self._pause_digital_ramps()
         active = set(self._action_sources)
         self._action_sources.clear()
         for action in active:
@@ -281,24 +378,26 @@ class MotionControlLogic(QObject):
 
     def _resolve_movement(self):
         if self._stop_sources or self._emergency_stop_sources or not self.motor_enabled:
+            self._pause_digital_ramps()
             return
 
         linear = 0.0
         angular = 0.0
         if self._action_sources:
+            now = time.monotonic() * 1000.0
             active_sources = set().union(*self._action_sources.values())
             for source in active_sources:
                 max_linear, max_angular = self._velocity_limits_for(source)
                 max_linear *= self.speed_percent / 100.0
                 max_angular *= self.speed_percent / 100.0
                 if source in self._action_sources.get(ControllerAction.MOVE_FORWARD, ()):
-                    linear += max_linear
+                    linear += max_linear * self._ramp_multiplier(source, "linear", now)
                 if source in self._action_sources.get(ControllerAction.MOVE_BACKWARD, ()):
-                    linear -= max_linear
+                    linear -= max_linear * self._ramp_multiplier(source, "linear", now)
                 if source in self._action_sources.get(ControllerAction.TURN_LEFT, ()):
-                    angular += max_angular
+                    angular += max_angular * self._ramp_multiplier(source, "angular", now)
                 if source in self._action_sources.get(ControllerAction.TURN_RIGHT, ()):
-                    angular -= max_angular
+                    angular -= max_angular * self._ramp_multiplier(source, "angular", now)
         elif self._joystick_inputs:
             source, (_order, turn, forward) = max(
                 self._joystick_inputs.items(), key=lambda item: item[1][0]
@@ -310,6 +409,27 @@ class MotionControlLogic(QObject):
             angular = -turn * max_angular
 
         self._emit_velocity(linear, angular)
+        self._sync_ramp_timer()
+
+    def _sync_ramp_timer(self):
+        if not self._action_sources or not self.motor_enabled:
+            self._ramp_timer.stop()
+            return
+        now = time.monotonic() * 1000.0
+        active_sources = set().union(*self._action_sources.values())
+        for source in active_sources:
+            for axis in ("linear", "angular"):
+                if not self._source_axis_direction(source, axis):
+                    continue
+                config = self._ramp_config_for(source, axis)
+                if not config.enabled:
+                    continue
+                started_at = self._ramp_started_at.setdefault((source, axis), now)
+                if now - started_at < config.duration_ms:
+                    if not self._ramp_timer.isActive():
+                        self._ramp_timer.start()
+                    return
+        self._ramp_timer.stop()
 
     def _emit_velocity(self, linear: float, angular: float, force: bool = False):
         velocity = (float(linear), float(angular))
@@ -320,6 +440,7 @@ class MotionControlLogic(QObject):
     def reset(self):
         """Clear this robot's control state without requesting robot commands."""
         self._stop_timer.stop()
+        self._ramp_timer.stop()
         self._clear_directions()
         self._stop_sources.clear()
         self._emergency_stop_sources.clear()

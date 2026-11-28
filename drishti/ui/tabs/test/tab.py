@@ -140,7 +140,7 @@ class TestTab(BaseTab):
                 settings_manager.get("max_angular_velocity_default"),
             )
             settings_manager.setting_changed.connect(self._on_app_setting_changed)
-        self._apply_selected_controller_velocity_limits()
+        self._apply_selected_controller_profile()
         self._using_manager_session = False
         self._motion_output_handlers_connected = False
         self.control_panel.command_requested.connect(self._on_panel_command)
@@ -282,6 +282,7 @@ class TestTab(BaseTab):
         self.control_panel.motion_control.set_logic(
             self.robot_manager.get_motion_logic(self.robot_ip)
         )
+        self._apply_selected_controller_profile()
         self.port_selector.setValue(self.port)
         self._on_managed_robot_state_changed(
             self.robot_ip, self.robot_manager.get_state(self.robot_ip)
@@ -518,7 +519,7 @@ class TestTab(BaseTab):
             self.controller_id = selected_id
             self.controller_selection_changed.emit(selected_id)
         self._sync_mouse_joystick_mode()
-        self._apply_selected_controller_velocity_limits()
+        self._apply_selected_controller_profile()
 
     def _on_controller_selection_changed(self, _index: int):
         selected_id = self.controller_selector.currentData()
@@ -527,7 +528,7 @@ class TestTab(BaseTab):
         self._clear_controller_input_state(self.controller_id)
         self.controller_id = selected_id
         self._sync_mouse_joystick_mode()
-        self._apply_selected_controller_velocity_limits()
+        self._apply_selected_controller_profile()
         self.controller_selection_changed.emit(selected_id)
 
     def _sync_mouse_joystick_mode(self):
@@ -545,16 +546,21 @@ class TestTab(BaseTab):
     def _controller_input_source(self, controller_id: str | None = None) -> str:
         return f"test:controller:{controller_id or self.controller_id}"
 
-    def _apply_selected_controller_velocity_limits(self):
+    def _apply_selected_controller_profile(self):
         if self.controller_manager is None or not hasattr(self, "_test_motion_logic"):
             return
         controller = self.controller_manager.get_controller(self.controller_id)
         if controller is None:
             return
-        self._test_motion_logic.set_source_velocity_limits(
-            self._controller_input_source(controller.id),
+        motion_logic = self.control_panel.motion_control.logic
+        source = self._controller_input_source(controller.id)
+        motion_logic.set_source_velocity_limits(
+            source,
             controller.max_linear_velocity,
             controller.max_angular_velocity,
+        )
+        motion_logic.set_source_ramp_configs(
+            source, controller.linear_ramp, controller.angular_ramp
         )
 
     def _clear_controller_input_state(self, controller_id: str | None = None):

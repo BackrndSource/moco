@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import Enum
 import json
 
+from .motion_ramp import DEFAULT_MOTION_RAMP, MotionRampConfig
+
 
 class ControllerType(str, Enum):
     KEYBOARD = "keyboard"
@@ -87,6 +89,8 @@ class Controller:
         input_id: str | None = None,
         max_linear_velocity: float = 5.0,
         max_angular_velocity: float = 5.0,
+        linear_ramp: MotionRampConfig = DEFAULT_MOTION_RAMP,
+        angular_ramp: MotionRampConfig = DEFAULT_MOTION_RAMP,
     ):
         self.id = controller_id
         self.name = name
@@ -97,6 +101,7 @@ class Controller:
         self.available_axes: tuple[str, ...] = ()
         self.connected = False
         self.set_velocity_limits(max_linear_velocity, max_angular_velocity)
+        self.set_motion_ramps(linear_ramp, angular_ramp)
 
     def set_velocity_limits(self, linear: float, angular: float):
         """Set this controller's linear and angular speed ceilings."""
@@ -110,6 +115,14 @@ class Controller:
             raise ValueError("Controller velocity limits must be between 0.1 and 50")
         self.max_linear_velocity = float(linear)
         self.max_angular_velocity = float(angular)
+
+    def set_motion_ramps(self, linear: MotionRampConfig, angular: MotionRampConfig):
+        if not isinstance(linear, MotionRampConfig) or not isinstance(
+            angular, MotionRampConfig
+        ):
+            raise ValueError("Controller motion ramps must be valid ramp profiles")
+        self.linear_ramp = linear
+        self.angular_ramp = angular
 
     @property
     def display_name(self) -> str:
@@ -192,6 +205,8 @@ class JoystickController(Controller):
         ) = None,
         max_linear_velocity: float = 5.0,
         max_angular_velocity: float = 5.0,
+        linear_ramp: MotionRampConfig = DEFAULT_MOTION_RAMP,
+        angular_ramp: MotionRampConfig = DEFAULT_MOTION_RAMP,
     ):
         super().__init__(
             controller_id,
@@ -201,6 +216,8 @@ class JoystickController(Controller):
             input_id,
             max_linear_velocity,
             max_angular_velocity,
+            linear_ramp,
+            angular_ramp,
         )
         allowed_axes = self._allowed_axes()
         self.available_axes = tuple(
@@ -278,6 +295,8 @@ class JoystickController(Controller):
             self.input_id,
             max_linear_velocity=self.max_linear_velocity,
             max_angular_velocity=self.max_angular_velocity,
+            linear_ramp=self.linear_ramp,
+            angular_ramp=self.angular_ramp,
         )
         self.axis_mapping = updated.axis_mapping
         self.inverted_axes = updated.inverted_axes
@@ -301,6 +320,8 @@ class JoystickController(Controller):
             action_bindings,
             self.max_linear_velocity,
             self.max_angular_velocity,
+            self.linear_ramp,
+            self.angular_ramp,
         )
         self.action_bindings = updated.action_bindings
 
@@ -378,13 +399,13 @@ DEFAULT_KEY_BINDINGS = {
     ControllerAction.MOVE_BACKWARD: json.dumps(["Down"]),
     ControllerAction.TURN_LEFT: json.dumps(["Left"]),
     ControllerAction.TURN_RIGHT: json.dumps(["Right"]),
-    ControllerAction.STOP: "[]",
+    ControllerAction.STOP: json.dumps(["X"]),
     ControllerAction.EMERGENCY_STOP: json.dumps(["Space"]),
     ControllerAction.MOTOR_TOGGLE: json.dumps(["M"]),
-    ControllerAction.LIDAR_TOGGLE: json.dumps(["L"]),
+    ControllerAction.LIDAR_TOGGLE: "[]",
     ControllerAction.SPEED_INCREASE: "[]",
     ControllerAction.SPEED_DECREASE: "[]",
-    ControllerAction.VACUUM_TOGGLE: json.dumps(["V"]),
-    ControllerAction.MAIN_BRUSH_TOGGLE: json.dumps(["B"]),
-    ControllerAction.SIDE_BRUSH_TOGGLE: json.dumps(["S"]),
+    ControllerAction.VACUUM_TOGGLE: "[]",
+    ControllerAction.MAIN_BRUSH_TOGGLE: "[]",
+    ControllerAction.SIDE_BRUSH_TOGGLE: "[]",
 }

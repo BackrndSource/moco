@@ -3,8 +3,16 @@
 import json
 from pathlib import Path
 
-from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtCore import QEvent, QSize, QTimer, Qt, pyqtSignal, pyqtSlot
+from PyQt5.QtGui import (
+    QColor,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -17,12 +25,18 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from core.controllers.manager import ControllerManager
+from core.controllers.motion_ramp import (
+    MotionCurve,
+    MotionRampConfig,
+    curve_progress,
+)
 from core.controllers.models import (
     CONTROLLER_ACTION_LABELS,
     ControllerAction,
@@ -39,6 +53,7 @@ from ui.widgets.cards.controller_cards import (
 )
 from ui.tabs.base import BaseTab
 from ui.theme import set_button_variant, set_status_state, set_visual_state
+from ui.theme.palette import PALETTE
 from ui.theme.layouts import (
     ALIGN_HCENTER,
     ALIGN_LEFT_CENTER,
@@ -164,42 +179,34 @@ class ControllerSettingsTab(BaseTab):
         name_layout.addWidget(self.controller_name_edit, 1)
         general_layout.addLayout(name_layout)
 
-        velocity_layout = QHBoxLayout()
-        velocity_layout.setSpacing(SPACE_MD)
-        velocity_layout.addWidget(QLabel("Velocidad lineal máxima"))
-        self.max_linear_velocity_spin = QDoubleSpinBox()
-        self.max_linear_velocity_spin.setRange(0.1, 50.0)
-        self.max_linear_velocity_spin.setDecimals(1)
-        self.max_linear_velocity_spin.setSingleStep(0.1)
-        self.max_linear_velocity_spin.setSuffix(" m/s")
-        self.max_linear_velocity_spin.setToolTip(
-            "Límite de velocidad lineal para este controlador."
-        )
-        velocity_layout.addWidget(self.max_linear_velocity_spin)
-        velocity_layout.addWidget(QLabel("Velocidad angular máxima"))
-        self.max_angular_velocity_spin = QDoubleSpinBox()
-        self.max_angular_velocity_spin.setRange(0.1, 50.0)
-        self.max_angular_velocity_spin.setDecimals(1)
-        self.max_angular_velocity_spin.setSingleStep(0.1)
-        self.max_angular_velocity_spin.setSuffix(" rad/s")
-        self.max_angular_velocity_spin.setToolTip(
-            "Límite de velocidad angular para este controlador."
-        )
-        velocity_layout.addWidget(self.max_angular_velocity_spin)
-        general_layout.addLayout(velocity_layout)
-        self.max_linear_velocity_spin.valueChanged.connect(
-            self._save_controller_velocity_limits
-        )
-        self.max_angular_velocity_spin.valueChanged.connect(
-            self._save_controller_velocity_limits
-        )
         details_content_layout.addWidget(self.controller_name_group)
+
+        ramp_row = QHBoxLayout()
+        ramp_row.setSpacing(SPACE_SM)
+        self._motion_sections = {}
+        self.linear_ramp_group = self._create_ramp_group(
+            "Avance y retroceso", "linear"
+        )
+        self.angular_ramp_group = self._create_ramp_group("Giro", "angular")
+        ramp_row.addWidget(self.linear_ramp_group, 1)
+        ramp_row.addWidget(self.angular_ramp_group, 1)
+        details_content_layout.addLayout(ramp_row)
 
         self.joystick_group = self._create_joystick_group()
         details_content_layout.addWidget(self.joystick_group)
 
         self.action_group = self._create_action_group()
         details_content_layout.addWidget(self.action_group)
+        self.reset_controller_button = QPushButton(
+            "Restaurar valores predeterminados"
+        )
+        set_button_variant(self.reset_controller_button, "secondary")
+        self.reset_controller_button.clicked.connect(
+            self._reset_selected_controller
+        )
+        details_content_layout.addWidget(
+            self.reset_controller_button, 0, ALIGN_LEFT_CENTER
+        )
         details_content_layout.addStretch()
 
         details_scroll = QScrollArea()
@@ -210,6 +217,142 @@ class ControllerSettingsTab(BaseTab):
         details_group_layout.addWidget(details_scroll)
         content.addWidget(details_group, 2)
         content_layout.addLayout(content, 1)
+
+    def _create_ramp_group(self, title: str, axis: str) -> QGroupBox:
+        group = QGroupBox(title)
+        layout = QVBoxLayout(group)
+
+        enabled = QCheckBox("Suavizar arranque")
+        enabled.setToolTip("Aumenta la velocidad gradualmente al iniciar el movimiento.")
+
+        options = QHBoxLayout()
+        curve = WheelSafeComboBox()
+        curve.setIconSize(QSize(52, 30))
+        for value, label in (
+            (MotionCurve.LINEAR, "Lineal"),
+            (MotionCurve.EXPONENTIAL, "Exponencial"),
+            (MotionCurve.INVERSE_EXPONENTIAL, "Exponencial inversa"),
+        ):
+            curve.addItem(self._curve_icon(value), label, value)
+        curve.setToolTip("Forma visual de la aceleración desde 0 % hasta 100 %.")
+        options.addWidget(curve, 1)
+
+        duration = QSpinBox()
+        duration.setRange(50, 5000)
+        duration.setSingleStep(50)
+        duration.setSuffix(" ms")
+        duration.setToolTip("Tiempo que tarda la velocidad en llegar al 100 %.")
+        options.addWidget(duration)
+
+        velocity_row = QHBoxLayout()
+        velocity_row.addWidget(
+            QLabel(
+                "Velocidad lineal máxima"
+                if axis == "linear"
+                else "Velocidad angular máxima"
+            )
+        )
+        velocity = QDoubleSpinBox()
+        velocity.setRange(0.1, 50.0)
+        velocity.setDecimals(1)
+        velocity.setSingleStep(0.1)
+        velocity.setSuffix(" m/s" if axis == "linear" else " rad/s")
+        velocity.setToolTip(
+            "Límite lineal de este controlador."
+            if axis == "linear"
+            else "Límite angular de este controlador."
+        )
+        velocity_row.addWidget(velocity, 1)
+        layout.addLayout(velocity_row)
+
+        layout.addWidget(enabled)
+        layout.addLayout(options)
+
+        self._motion_sections[axis] = {
+            "group": group,
+            "enabled": enabled,
+            "curve": curve,
+            "duration": duration,
+            "velocity": velocity,
+        }
+        enabled.toggled.connect(
+            lambda checked, selected_axis=axis: self._set_ramp_options_enabled(
+                selected_axis, checked
+            )
+        )
+        enabled.toggled.connect(self._save_controller_motion_ramps)
+        curve.currentIndexChanged.connect(self._save_controller_motion_ramps)
+        duration.valueChanged.connect(self._save_controller_motion_ramps)
+        velocity.valueChanged.connect(self._save_controller_velocity_limits)
+        return group
+
+    @staticmethod
+    def _curve_icon(curve: MotionCurve) -> QIcon:
+        pixmap = QPixmap(56, 34)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(PALETTE["border"]), 1))
+        painter.drawLine(3, 30, 53, 30)
+        painter.drawLine(3, 3, 3, 30)
+
+        path = QPainterPath()
+        path.moveTo(4, 29)
+        for step in range(1, 33):
+            progress = step / 32.0
+            value = curve_progress(curve, progress)
+            path.lineTo(4 + 48 * progress, 29 - 24 * value)
+        painter.setPen(QPen(QColor(PALETTE["accent"]), 2))
+        painter.drawPath(path)
+        painter.end()
+        return QIcon(pixmap)
+
+    def _set_ramp_options_enabled(self, axis: str, enabled: bool):
+        controls = self._motion_sections[axis]
+        controls["curve"].setEnabled(enabled)
+        controls["duration"].setEnabled(enabled)
+
+    def _load_motion_profile(self, controller):
+        for axis, config in (
+            ("linear", controller.linear_ramp),
+            ("angular", controller.angular_ramp),
+        ):
+            controls = self._motion_sections[axis]
+            controls["enabled"].blockSignals(True)
+            controls["curve"].blockSignals(True)
+            controls["duration"].blockSignals(True)
+            controls["velocity"].blockSignals(True)
+            controls["enabled"].setChecked(config.enabled)
+            controls["curve"].setCurrentIndex(
+                controls["curve"].findData(config.curve)
+            )
+            controls["duration"].setValue(config.duration_ms)
+            controls["velocity"].setValue(
+                controller.max_linear_velocity
+                if axis == "linear"
+                else controller.max_angular_velocity
+            )
+            controls["enabled"].blockSignals(False)
+            controls["curve"].blockSignals(False)
+            controls["duration"].blockSignals(False)
+            controls["velocity"].blockSignals(False)
+            self._set_ramp_options_enabled(axis, config.enabled)
+
+    def _save_controller_motion_ramps(self, _value=None):
+        if self._selected_controller_id is None:
+            return
+        configs = {}
+        for axis, controls in self._motion_sections.items():
+            configs[axis] = MotionRampConfig(
+                enabled=controls["enabled"].isChecked(),
+                curve=controls["curve"].currentData(),
+                duration_ms=controls["duration"].value(),
+            )
+        self.controller_manager.set_controller_motion_ramps(
+            self._selected_controller_id,
+            configs["linear"],
+            configs["angular"],
+        )
 
     def _create_action_group(self) -> QGroupBox:
         group = QGroupBox("Asignación de acciones")
@@ -762,18 +905,16 @@ class ControllerSettingsTab(BaseTab):
         is_joystick = isinstance(controller, JoystickController)
         self.empty_detail_label.setVisible(controller is None)
         self.controller_name_group.setVisible(controller is not None)
+        self.linear_ramp_group.setVisible(controller is not None)
+        self.angular_ramp_group.setVisible(controller is not None)
         self.action_group.setVisible(is_keyboard or is_joystick)
         self.joystick_group.setVisible(is_joystick)
+        self.reset_controller_button.setVisible(controller is not None)
         if controller is not None:
+            self._load_motion_profile(controller)
             self.controller_name_edit.setPlaceholderText(controller.name)
             if not self.controller_name_edit.hasFocus():
                 self.controller_name_edit.setText(controller.custom_name or "")
-            self.max_linear_velocity_spin.blockSignals(True)
-            self.max_angular_velocity_spin.blockSignals(True)
-            self.max_linear_velocity_spin.setValue(controller.max_linear_velocity)
-            self.max_angular_velocity_spin.setValue(controller.max_angular_velocity)
-            self.max_linear_velocity_spin.blockSignals(False)
-            self.max_angular_velocity_spin.blockSignals(False)
         if is_joystick:
             self._load_joystick_settings(controller)
         else:
@@ -795,13 +936,26 @@ class ControllerSettingsTab(BaseTab):
             self.controller_name_edit.text(),
         )
 
+    def _reset_selected_controller(self):
+        if self._selected_controller_id is None:
+            return
+        if self._active_action_editor is not None:
+            self._finish_action_capture(commit=False)
+        if self.controller_manager.reset_controller_to_defaults(
+            self._selected_controller_id
+        ):
+            set_status_state(self.status_label, "success")
+            self.status_label.setText(
+                "Configuración del controlador restaurada."
+            )
+
     def _save_controller_velocity_limits(self, _value=None):
         if self._selected_controller_id is None:
             return
         self.controller_manager.set_controller_velocity_limits(
             self._selected_controller_id,
-            self.max_linear_velocity_spin.value(),
-            self.max_angular_velocity_spin.value(),
+            self._motion_sections["linear"]["velocity"].value(),
+            self._motion_sections["angular"]["velocity"].value(),
         )
 
     def _load_joystick_settings(self, controller: JoystickController):
