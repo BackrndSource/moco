@@ -1,0 +1,66 @@
+name: Build Drishti bundles
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            python-version: "3.13"
+            architecture: x64
+            artifact: linux-x64
+          - runner: windows-2025
+            python-version: "3.13"
+            architecture: x64
+            artifact: windows-x64
+          - runner: windows-2025
+            python-version: "3.11"
+            architecture: x86
+            artifact: windows-x86
+          - runner: macos-15-intel
+            python-version: "3.13"
+            architecture: x64
+            artifact: macos-x64
+          - runner: macos-15
+            python-version: "3.13"
+            architecture: arm64
+            artifact: macos-arm64
+
+    defaults:
+      run:
+        working-directory: drishti
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: ${{ matrix.architecture }}
+
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Build portable bundle
+        run: python build.py
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: Drishti-${{ matrix.artifact }}
+          path: drishti/dist/Drishti-${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          compression-level: 0

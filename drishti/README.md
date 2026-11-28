@@ -30,7 +30,7 @@ python build.py
 
 The build creates `dist/<system>-<architecture>/Drishti/` and a matching `dist/Drishti-<system>-<architecture>.zip`. Copy or extract the complete folder; do not move the executable out of its folder. Launch `Drishti.exe` on Windows or `Drishti` on macOS/Linux. For Linux, build on a distribution no newer than the oldest one you intend to support.
 
-Build artifacts are platform-specific. To make offline bundles for all three systems, run these commands on a Windows machine, a Mac, and a Linux machine, then collect the resulting ZIP files. Building does not require network access after Python packages have been installed in the build environment.
+Build artifacts are platform-specific. The GitHub Actions workflow at the repository root builds Linux x64, Windows x64, Windows x86, macOS Intel, and macOS Apple Silicon ZIPs. Each successful workflow run publishes the five bundles as downloadable artifacts. The same `build.py` script can also be run locally on a native machine for one platform.
 
 Application settings and controller/robot lists continue to be saved in each operating system user's application configuration directory. They are not written inside the ZIP bundle.
 

@@ -1,6 +1,7 @@
 """Build and zip a platform-specific, offline Drishti bundle."""
 
 import platform
+import struct
 import subprocess
 import sys
 import zipfile
@@ -12,8 +13,18 @@ ROOT = Path(__file__).resolve().parent
 
 def _platform_tag() -> str:
     system = platform.system().lower()
+    if system == "darwin":
+        system = "macos"
     machine = platform.machine().lower().replace(" ", "_")
-    return f"{system}-{machine}"
+    if system == "windows":
+        architecture = "x86" if struct.calcsize("P") == 4 else "x64"
+    elif machine in {"x86_64", "amd64"}:
+        architecture = "x64"
+    elif machine in {"aarch64", "arm64"}:
+        architecture = "arm64"
+    else:
+        architecture = machine
+    return f"{system}-{architecture}"
 
 
 def build():
