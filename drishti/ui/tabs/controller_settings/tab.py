@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -149,7 +150,8 @@ class ControllerSettingsTab(BaseTab):
         details_content_layout.addWidget(self.empty_detail_label)
 
         self.controller_name_group = QGroupBox("General")
-        name_layout = QHBoxLayout(self.controller_name_group)
+        general_layout = QVBoxLayout(self.controller_name_group)
+        name_layout = QHBoxLayout()
         name_layout.setSpacing(SPACE_XL)
         name_layout.addWidget(QLabel("Nombre"))
         self.controller_name_edit = QLineEdit()
@@ -160,6 +162,37 @@ class ControllerSettingsTab(BaseTab):
             self._save_controller_custom_name
         )
         name_layout.addWidget(self.controller_name_edit, 1)
+        general_layout.addLayout(name_layout)
+
+        velocity_layout = QHBoxLayout()
+        velocity_layout.setSpacing(SPACE_MD)
+        velocity_layout.addWidget(QLabel("Velocidad lineal máxima"))
+        self.max_linear_velocity_spin = QDoubleSpinBox()
+        self.max_linear_velocity_spin.setRange(0.1, 50.0)
+        self.max_linear_velocity_spin.setDecimals(1)
+        self.max_linear_velocity_spin.setSingleStep(0.1)
+        self.max_linear_velocity_spin.setSuffix(" m/s")
+        self.max_linear_velocity_spin.setToolTip(
+            "Límite de velocidad lineal para este controlador."
+        )
+        velocity_layout.addWidget(self.max_linear_velocity_spin)
+        velocity_layout.addWidget(QLabel("Velocidad angular máxima"))
+        self.max_angular_velocity_spin = QDoubleSpinBox()
+        self.max_angular_velocity_spin.setRange(0.1, 50.0)
+        self.max_angular_velocity_spin.setDecimals(1)
+        self.max_angular_velocity_spin.setSingleStep(0.1)
+        self.max_angular_velocity_spin.setSuffix(" rad/s")
+        self.max_angular_velocity_spin.setToolTip(
+            "Límite de velocidad angular para este controlador."
+        )
+        velocity_layout.addWidget(self.max_angular_velocity_spin)
+        general_layout.addLayout(velocity_layout)
+        self.max_linear_velocity_spin.valueChanged.connect(
+            self._save_controller_velocity_limits
+        )
+        self.max_angular_velocity_spin.valueChanged.connect(
+            self._save_controller_velocity_limits
+        )
         details_content_layout.addWidget(self.controller_name_group)
 
         self.joystick_group = self._create_joystick_group()
@@ -735,6 +768,12 @@ class ControllerSettingsTab(BaseTab):
             self.controller_name_edit.setPlaceholderText(controller.name)
             if not self.controller_name_edit.hasFocus():
                 self.controller_name_edit.setText(controller.custom_name or "")
+            self.max_linear_velocity_spin.blockSignals(True)
+            self.max_angular_velocity_spin.blockSignals(True)
+            self.max_linear_velocity_spin.setValue(controller.max_linear_velocity)
+            self.max_angular_velocity_spin.setValue(controller.max_angular_velocity)
+            self.max_linear_velocity_spin.blockSignals(False)
+            self.max_angular_velocity_spin.blockSignals(False)
         if is_joystick:
             self._load_joystick_settings(controller)
         else:
@@ -754,6 +793,15 @@ class ControllerSettingsTab(BaseTab):
         self.controller_manager.set_controller_custom_name(
             self._selected_controller_id,
             self.controller_name_edit.text(),
+        )
+
+    def _save_controller_velocity_limits(self, _value=None):
+        if self._selected_controller_id is None:
+            return
+        self.controller_manager.set_controller_velocity_limits(
+            self._selected_controller_id,
+            self.max_linear_velocity_spin.value(),
+            self.max_angular_velocity_spin.value(),
         )
 
     def _load_joystick_settings(self, controller: JoystickController):

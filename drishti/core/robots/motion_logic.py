@@ -29,8 +29,8 @@ class MotionControlLogic(QObject):
         ControllerAction.TURN_LEFT,
         ControllerAction.TURN_RIGHT,
     )
-    MAX_LINEAR_VELOCITY = DEFAULT_SETTINGS.max_linear_velocity
-    MAX_ANGULAR_VELOCITY = DEFAULT_SETTINGS.max_angular_velocity
+    MAX_LINEAR_VELOCITY = DEFAULT_SETTINGS.max_linear_velocity_default
+    MAX_ANGULAR_VELOCITY = DEFAULT_SETTINGS.max_angular_velocity_default
     DEFAULT_SPEED_PERCENT = DEFAULT_SETTINGS.default_speed_percent
     DEFAULT_STOP_REPEAT_INTERVAL_MS = DEFAULT_SETTINGS.stop_repeat_interval_ms
 
@@ -43,8 +43,8 @@ class MotionControlLogic(QObject):
         default_speed_percent: int | None = None,
     ):
         stop_repeat_interval_ms = (DEFAULT_SETTINGS.stop_repeat_interval_ms if stop_repeat_interval_ms is None else stop_repeat_interval_ms)
-        max_linear_velocity = (DEFAULT_SETTINGS.max_linear_velocity if max_linear_velocity is None else max_linear_velocity)
-        max_angular_velocity = (DEFAULT_SETTINGS.max_angular_velocity if max_angular_velocity is None else max_angular_velocity)
+        max_linear_velocity = (DEFAULT_SETTINGS.max_linear_velocity_default if max_linear_velocity is None else max_linear_velocity)
+        max_angular_velocity = (DEFAULT_SETTINGS.max_angular_velocity_default if max_angular_velocity is None else max_angular_velocity)
         default_speed_percent = (DEFAULT_SETTINGS.default_speed_percent if default_speed_percent is None else default_speed_percent)
         if stop_repeat_interval_ms <= 0:
             raise ValueError("stop_repeat_interval_ms must be greater than zero")
@@ -58,6 +58,7 @@ class MotionControlLogic(QObject):
         self._stop_sources: set[str] = set()
         self._emergency_stop_sources: set[str] = set()
         self._joystick_inputs: dict[str, tuple[int, float, float]] = {}
+        self._source_velocity_limits: dict[str, tuple[float, float]] = {}
         self._input_order = 0
         self._velocity = (0.0, 0.0)
 
@@ -238,9 +239,23 @@ class MotionControlLogic(QObject):
         self._stop_timer.setInterval(interval_ms)
 
     def set_velocity_limits(self, linear: float, angular: float):
+        """Set the fallback limits used by direct panel inputs."""
         self.MAX_LINEAR_VELOCITY = float(linear)
         self.MAX_ANGULAR_VELOCITY = float(angular)
         self._resolve_movement()
+
+    def set_source_velocity_limits(self, source: str, linear: float, angular: float):
+        """Set speed ceilings for one controller input source."""
+        source = str(source).strip()
+        if not source:
+            return
+        self._source_velocity_limits[source] = (float(linear), float(angular))
+        self._resolve_movement()
+
+    def _velocity_limits_for(self, source: str) -> tuple[float, float]:
+        return self._source_velocity_limits.get(
+            source, (self.MAX_LINEAR_VELOCITY, self.MAX_ANGULAR_VELOCITY)
+        )
 
     def set_motor_enabled(self, enabled: bool):
         enabled = bool(enabled)
@@ -268,23 +283,29 @@ class MotionControlLogic(QObject):
         if self._stop_sources or self._emergency_stop_sources or not self.motor_enabled:
             return
 
-        max_linear = self.MAX_LINEAR_VELOCITY * self.speed_percent / 100.0
-        max_angular = self.MAX_ANGULAR_VELOCITY * self.speed_percent / 100.0
         linear = 0.0
         angular = 0.0
         if self._action_sources:
-            if ControllerAction.MOVE_FORWARD in self._action_sources:
-                linear += max_linear
-            if ControllerAction.MOVE_BACKWARD in self._action_sources:
-                linear -= max_linear
-            if ControllerAction.TURN_LEFT in self._action_sources:
-                angular += max_angular
-            if ControllerAction.TURN_RIGHT in self._action_sources:
-                angular -= max_angular
+            active_sources = set().union(*self._action_sources.values())
+            for source in active_sources:
+                max_linear, max_angular = self._velocity_limits_for(source)
+                max_linear *= self.speed_percent / 100.0
+                max_angular *= self.speed_percent / 100.0
+                if source in self._action_sources.get(ControllerAction.MOVE_FORWARD, ()):
+                    linear += max_linear
+                if source in self._action_sources.get(ControllerAction.MOVE_BACKWARD, ()):
+                    linear -= max_linear
+                if source in self._action_sources.get(ControllerAction.TURN_LEFT, ()):
+                    angular += max_angular
+                if source in self._action_sources.get(ControllerAction.TURN_RIGHT, ()):
+                    angular -= max_angular
         elif self._joystick_inputs:
-            _, turn, forward = max(
-                self._joystick_inputs.values(), key=lambda input_state: input_state[0]
+            source, (_order, turn, forward) = max(
+                self._joystick_inputs.items(), key=lambda item: item[1][0]
             )
+            max_linear, max_angular = self._velocity_limits_for(source)
+            max_linear *= self.speed_percent / 100.0
+            max_angular *= self.speed_percent / 100.0
             linear = forward * max_linear
             angular = -turn * max_angular
 

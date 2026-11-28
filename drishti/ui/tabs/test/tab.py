@@ -136,10 +136,11 @@ class TestTab(BaseTab):
         self._test_motion_logic = self.control_panel.motion_control.logic
         if settings_manager is not None:
             self._test_motion_logic.set_velocity_limits(
-                settings_manager.get("max_linear_velocity"),
-                settings_manager.get("max_angular_velocity"),
+                settings_manager.get("max_linear_velocity_default"),
+                settings_manager.get("max_angular_velocity_default"),
             )
             settings_manager.setting_changed.connect(self._on_app_setting_changed)
+        self._apply_selected_controller_velocity_limits()
         self._using_manager_session = False
         self._motion_output_handlers_connected = False
         self.control_panel.command_requested.connect(self._on_panel_command)
@@ -185,10 +186,13 @@ class TestTab(BaseTab):
     def _on_app_setting_changed(self, key, value):
         if key == "stop_repeat_interval_ms":
             self._test_motion_logic.set_stop_repeat_interval(value)
-        elif key in {"max_linear_velocity", "max_angular_velocity"}:
+        elif key in {
+            "max_linear_velocity_default",
+            "max_angular_velocity_default",
+        }:
             self._test_motion_logic.set_velocity_limits(
-                self.settings_manager.get("max_linear_velocity"),
-                self.settings_manager.get("max_angular_velocity"),
+                self.settings_manager.get("max_linear_velocity_default"),
+                self.settings_manager.get("max_angular_velocity_default"),
             )
 
     def show_status(self, message: str, _timeout: int | None = None):
@@ -514,6 +518,7 @@ class TestTab(BaseTab):
             self.controller_id = selected_id
             self.controller_selection_changed.emit(selected_id)
         self._sync_mouse_joystick_mode()
+        self._apply_selected_controller_velocity_limits()
 
     def _on_controller_selection_changed(self, _index: int):
         selected_id = self.controller_selector.currentData()
@@ -522,6 +527,7 @@ class TestTab(BaseTab):
         self._clear_controller_input_state(self.controller_id)
         self.controller_id = selected_id
         self._sync_mouse_joystick_mode()
+        self._apply_selected_controller_velocity_limits()
         self.controller_selection_changed.emit(selected_id)
 
     def _sync_mouse_joystick_mode(self):
@@ -538,6 +544,18 @@ class TestTab(BaseTab):
 
     def _controller_input_source(self, controller_id: str | None = None) -> str:
         return f"test:controller:{controller_id or self.controller_id}"
+
+    def _apply_selected_controller_velocity_limits(self):
+        if self.controller_manager is None or not hasattr(self, "_test_motion_logic"):
+            return
+        controller = self.controller_manager.get_controller(self.controller_id)
+        if controller is None:
+            return
+        self._test_motion_logic.set_source_velocity_limits(
+            self._controller_input_source(controller.id),
+            controller.max_linear_velocity,
+            controller.max_angular_velocity,
+        )
 
     def _clear_controller_input_state(self, controller_id: str | None = None):
         source = self._controller_input_source(controller_id)

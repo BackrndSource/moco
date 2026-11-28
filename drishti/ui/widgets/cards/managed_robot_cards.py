@@ -61,6 +61,7 @@ class ManagedRobotCard(QFrame):
         self._assigned_controller_ids = set(robot_manager.get_controller_ids(robot.ip))
         self._controller_actions: dict[str, set[ControllerAction]] = {}
         self._controller_checks: dict[str, QCheckBox] = {}
+        self._controller_profiles = {}
         self.setObjectName("managedRobotCard")
         self.setFrameShape(QFrame.StyledPanel)
         self.setFrameShadow(QFrame.Plain)
@@ -178,6 +179,10 @@ class ManagedRobotCard(QFrame):
             self.battery_unknown_label.show()
 
     def update_controllers(self, controllers, assigned_controller_ids=None):
+        controllers = tuple(controllers)
+        self._controller_profiles = {
+            controller.id: controller for controller in controllers
+        }
         if assigned_controller_ids is not None:
             self._assigned_controller_ids = set(assigned_controller_ids)
         for index in reversed(range(self.controller_grid.count())):
@@ -193,6 +198,7 @@ class ManagedRobotCard(QFrame):
             or (isinstance(controller, JoystickController) and controller.connected)
         ]
         for index, controller in enumerate(available):
+            self._set_controller_velocity_limits(controller)
             checkbox = ControllerAssignmentCheckBox(controller.display_name)
             checkbox.setObjectName("controllerAssignmentCard")
             checkbox.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -229,6 +235,9 @@ class ManagedRobotCard(QFrame):
             self.robot_manager.remove(self.robot.ip)
 
     def set_controller_actions(self, controller_id: str, actions):
+        controller = self._controller_profiles.get(controller_id)
+        if controller is not None:
+            self._set_controller_velocity_limits(controller)
         actions = set(actions)
         previous = self._controller_actions.get(controller_id, set())
         source = f"controller:{controller_id}"
@@ -244,6 +253,8 @@ class ManagedRobotCard(QFrame):
     def set_controller_axes(self, controller: JoystickController, axes: dict):
         if controller.id not in self._assigned_controller_ids:
             return
+        self._controller_profiles[controller.id] = controller
+        self._set_controller_velocity_limits(controller)
 
         def mapped_value(action_name: str) -> float:
             axis = controller.axis_mapping.get(action_name)
@@ -264,6 +275,17 @@ class ManagedRobotCard(QFrame):
         self.motion_control.set_joystick_position(turn, forward)
         self.motion_control.set_controller_joystick_input(
             f"controller:{controller.id}:axes", turn, forward
+        )
+
+    def _set_controller_velocity_limits(self, controller):
+        logic = self.motion_control.logic
+        linear = controller.max_linear_velocity
+        angular = controller.max_angular_velocity
+        logic.set_source_velocity_limits(
+            f"controller:{controller.id}", linear, angular
+        )
+        logic.set_source_velocity_limits(
+            f"controller:{controller.id}:axes", linear, angular
         )
 
     def clear_controller(self, controller_id: str):

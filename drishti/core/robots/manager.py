@@ -110,11 +110,14 @@ class RobotManager(QObject):
         for runtime in self._runtime.values():
             if key == "stop_repeat_interval_ms":
                 runtime.motion.set_stop_repeat_interval(value)
-            elif key in {"max_linear_velocity", "max_angular_velocity"}:
+            elif key in {
+                "max_linear_velocity_default",
+                "max_angular_velocity_default",
+            }:
                 settings = self.settings_manager
                 runtime.motion.set_velocity_limits(
-                    settings.get("max_linear_velocity"),
-                    settings.get("max_angular_velocity"),
+                    settings.get("max_linear_velocity_default"),
+                    settings.get("max_angular_velocity_default"),
                 )
 
     def add(self, robot: Robot) -> Robot:
@@ -143,8 +146,8 @@ class RobotManager(QObject):
         motion = MotionControlLogic(
             self,
             stop_repeat_interval_ms=stop_interval,
-            max_linear_velocity=(self.settings_manager.get("max_linear_velocity") if self.settings_manager else DEFAULT_SETTINGS.max_linear_velocity),
-            max_angular_velocity=(self.settings_manager.get("max_angular_velocity") if self.settings_manager else DEFAULT_SETTINGS.max_angular_velocity),
+            max_linear_velocity=(self.settings_manager.get("max_linear_velocity_default") if self.settings_manager else DEFAULT_SETTINGS.max_linear_velocity_default),
+            max_angular_velocity=(self.settings_manager.get("max_angular_velocity_default") if self.settings_manager else DEFAULT_SETTINGS.max_angular_velocity_default),
             default_speed_percent=(self.settings_manager.get("default_speed_percent") if self.settings_manager else DEFAULT_SETTINGS.default_speed_percent),
         )
         session = RobotSession(

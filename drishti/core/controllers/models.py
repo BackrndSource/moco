@@ -85,6 +85,8 @@ class Controller:
         vendor_id: int | None = None,
         product_id: int | None = None,
         input_id: str | None = None,
+        max_linear_velocity: float = 5.0,
+        max_angular_velocity: float = 5.0,
     ):
         self.id = controller_id
         self.name = name
@@ -94,6 +96,20 @@ class Controller:
         self.input_id = input_id
         self.available_axes: tuple[str, ...] = ()
         self.connected = False
+        self.set_velocity_limits(max_linear_velocity, max_angular_velocity)
+
+    def set_velocity_limits(self, linear: float, angular: float):
+        """Set this controller's linear and angular speed ceilings."""
+        limits = (linear, angular)
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0.1 <= float(value) <= 50.0
+            for value in limits
+        ):
+            raise ValueError("Controller velocity limits must be between 0.1 and 50")
+        self.max_linear_velocity = float(linear)
+        self.max_angular_velocity = float(angular)
 
     @property
     def display_name(self) -> str:
@@ -174,8 +190,18 @@ class JoystickController(Controller):
             ]
             | None
         ) = None,
+        max_linear_velocity: float = 5.0,
+        max_angular_velocity: float = 5.0,
     ):
-        super().__init__(controller_id, name, vendor_id, product_id, input_id)
+        super().__init__(
+            controller_id,
+            name,
+            vendor_id,
+            product_id,
+            input_id,
+            max_linear_velocity,
+            max_angular_velocity,
+        )
         allowed_axes = self._allowed_axes()
         self.available_axes = tuple(
             axis for axis in dict.fromkeys(available_axes) if axis in allowed_axes
@@ -250,6 +276,8 @@ class JoystickController(Controller):
             inverted_axes,
             self.available_axes,
             self.input_id,
+            max_linear_velocity=self.max_linear_velocity,
+            max_angular_velocity=self.max_angular_velocity,
         )
         self.axis_mapping = updated.axis_mapping
         self.inverted_axes = updated.inverted_axes
@@ -271,6 +299,8 @@ class JoystickController(Controller):
             self.available_axes,
             self.input_id,
             action_bindings,
+            self.max_linear_velocity,
+            self.max_angular_velocity,
         )
         self.action_bindings = updated.action_bindings
 

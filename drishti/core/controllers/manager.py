@@ -42,6 +42,7 @@ class ControllerManager(QObject):
     ):
         super().__init__(parent)
         self._store = ControllerConfigStore(config_path)
+        self._settings_manager = settings_manager
         self._controllers: dict[str, Controller] = {}
         self._custom_names: dict[str, str] = {}
         self._input_controller_ids: set[str] = set()
@@ -59,10 +60,19 @@ class ControllerManager(QObject):
             self._configuration_load_failed = True
             self.configuration_failed.emit(self._configuration_error)
 
-        keyboard = KeyboardController("system:keyboard", "Teclado del sistema")
+        keyboard = self._controllers.get("system:keyboard")
+        if keyboard is None:
+            linear, angular = self._default_velocity_limits()
+            keyboard = KeyboardController(
+                "system:keyboard",
+                "Teclado del sistema",
+                max_linear_velocity=linear,
+                max_angular_velocity=angular,
+            )
         keyboard.custom_name = self._custom_names.get(keyboard.id)
         keyboard.connected = True
         self._controllers[keyboard.id] = keyboard
+        self._save_config()
 
         sample_interval = (
             settings_manager.get("joystick_sample_interval_ms")
@@ -82,6 +92,17 @@ class ControllerManager(QObject):
     def _on_app_setting_changed(self, key, value):
         if key == "joystick_sample_interval_ms":
             self._sdl_input.set_sample_interval(value)
+
+    def _default_velocity_limits(self):
+        if self._settings_manager is not None:
+            return (
+                self._settings_manager.get("max_linear_velocity_default"),
+                self._settings_manager.get("max_angular_velocity_default"),
+            )
+        return (
+            DEFAULT_SETTINGS.max_linear_velocity_default,
+            DEFAULT_SETTINGS.max_angular_velocity_default,
+        )
 
     @property
     def controllers(self) -> tuple[Controller, ...]:
@@ -136,6 +157,25 @@ class ControllerManager(QObject):
         self._save_config()
         self.controllers_changed.emit()
 
+    def set_controller_velocity_limits(
+        self, controller_id: str, linear: float, angular: float
+    ):
+        controller = self._controllers.get(controller_id)
+        if controller is None:
+            raise ValueError(f"Unknown controller: {controller_id}")
+        previous_limits = (
+            controller.max_linear_velocity,
+            controller.max_angular_velocity,
+        )
+        controller.set_velocity_limits(linear, angular)
+        if previous_limits == (
+            controller.max_linear_velocity,
+            controller.max_angular_velocity,
+        ):
+            return
+        self._save_config()
+        self.controllers_changed.emit()
+
     def set_joystick_input_enabled(
         self, enabled: bool, controller_id: str | None = None
     ):
@@ -156,6 +196,7 @@ class ControllerManager(QObject):
     def _apply_devices(self, devices: dict[str, Controller]):
         devices = self._reuse_disconnected_ids(devices)
         changed = False
+        profile_created = False
         discovered_ids = set(devices)
         for controller_id, data in devices.items():
             if not isinstance(data, JoystickController):
@@ -164,6 +205,7 @@ class ControllerManager(QObject):
             if controller is None:
                 controller = self._create_controller(data)
                 self._controllers[controller_id] = controller
+                profile_created = True
             elif not isinstance(controller, JoystickController):
                 raise ValueError(f"Controller ID is already in use: {controller_id}")
 
@@ -190,6 +232,8 @@ class ControllerManager(QObject):
                 self.controller_disconnected.emit(controller)
 
         self._sync_joystick_input()
+        if profile_created:
+            self._save_config()
         if changed:
             self.controllers_changed.emit()
 
@@ -272,6 +316,7 @@ class ControllerManager(QObject):
             self._sdl_input.start()
 
     def _create_controller(self, data: JoystickController) -> JoystickController:
+        linear, angular = self._default_velocity_limits()
         controller = JoystickController(
             data.id,
             data.name,
@@ -279,6 +324,8 @@ class ControllerManager(QObject):
             data.product_id,
             available_axes=data.available_axes,
             input_id=data.input_id,
+            max_linear_velocity=linear,
+            max_angular_velocity=angular,
         )
         controller.custom_name = self._custom_names.get(controller.id)
         return controller
@@ -429,8 +476,6 @@ class ControllerManager(QObject):
         for controller_id, profile in config.get("controllers", {}).items():
             if not controller_id:
                 raise ValueError("Controller profile IDs cannot be empty")
-            if controller_id == "system:keyboard":
-                raise ValueError("The controller profile uses a reserved ID")
             try:
                 controller_type = ControllerType(profile["type"])
             except (KeyError, ValueError) as error:
@@ -438,6 +483,21 @@ class ControllerManager(QObject):
                     f"Invalid controller type in profile {controller_id!r}"
                 ) from error
             if controller_type is ControllerType.KEYBOARD:
+                if controller_id != "system:keyboard":
+                    raise ValueError("Keyboard profile uses an invalid controller ID")
+                linear, angular = self._default_velocity_limits()
+                controller = KeyboardController(
+                    controller_id,
+                    "Teclado del sistema",
+                    max_linear_velocity=profile.get(
+                        "max_linear_velocity", linear
+                    ),
+                    max_angular_velocity=profile.get(
+                        "max_angular_velocity", angular
+                    ),
+                )
+                controller.custom_name = self._custom_names.get(controller_id)
+                self._controllers[controller_id] = controller
                 continue
             name = profile.get("name") or controller_id
             if not isinstance(name, str):
@@ -469,6 +529,12 @@ class ControllerManager(QObject):
                     )
                     for action, controls in action_bindings.items()
                 },
+                max_linear_velocity=profile.get(
+                    "max_linear_velocity", self._default_velocity_limits()[0]
+                ),
+                max_angular_velocity=profile.get(
+                    "max_angular_velocity", self._default_velocity_limits()[1]
+                ),
             )
             controller.custom_name = self._custom_names.get(controller_id)
             self._controllers[controller_id] = controller
@@ -489,20 +555,21 @@ class ControllerManager(QObject):
             return
         controllers = {}
         for controller in self._controllers.values():
-            if not isinstance(controller, JoystickController):
-                continue
             profile = {
                 "type": controller.controller_type.value,
                 "name": controller.name,
                 "vendor_id": controller.vendor_id,
                 "product_id": controller.product_id,
+                "max_linear_velocity": controller.max_linear_velocity,
+                "max_angular_velocity": controller.max_angular_velocity,
             }
-            profile["axis_mapping"] = controller.axis_mapping
-            profile["inverted_axes"] = sorted(controller.inverted_axes)
-            profile["action_bindings"] = {
-                action.value: [control.to_config() for control in controls]
-                for action, controls in controller.action_bindings.items()
-            }
+            if isinstance(controller, JoystickController):
+                profile["axis_mapping"] = controller.axis_mapping
+                profile["inverted_axes"] = sorted(controller.inverted_axes)
+                profile["action_bindings"] = {
+                    action.value: [control.to_config() for control in controls]
+                    for action, controls in controller.action_bindings.items()
+                }
             controllers[controller.id] = profile
 
         config = {

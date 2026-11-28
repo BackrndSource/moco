@@ -54,8 +54,8 @@ class AppSettings:
     miio_auto_scan_interval: int = _setting(1, minimum=1, maximum=3600, section="Descubrimiento Miio", label="Intervalo Miio", description="Frecuencia del broadcast automático.", step=1, suffix=" s")
 
     joystick_sample_interval_ms: int = _setting(10, minimum=1, maximum=100, section="Controladores", label="Lectura del joystick", description="Frecuencia de lectura de los controles físicos.", step=1, suffix=" ms")
-    max_linear_velocity: float = _setting(5.0, minimum=0.1, maximum=50.0, section="Controladores", label="Velocidad lineal máxima", description="Límite superior de avance y retroceso enviado al robot.", step=0.1, decimals=1)
-    max_angular_velocity: float = _setting(5.0, minimum=0.1, maximum=50.0, section="Controladores", label="Velocidad de giro máxima", description="Límite superior de giro enviado al robot.", step=0.1, decimals=1)
+    max_linear_velocity_default: float = _setting(5.0, minimum=0.1, maximum=50.0, section="Controladores", label="Velocidad lineal predeterminada", description="Valor inicial para nuevos controladores. Cada controlador puede tener su propio límite.", step=0.1, decimals=1)
+    max_angular_velocity_default: float = _setting(5.0, minimum=0.1, maximum=50.0, section="Controladores", label="Velocidad angular predeterminada", description="Valor inicial para nuevos controladores. Cada controlador puede tener su propio límite.", step=0.1, decimals=1)
     default_speed_percent: int = _setting(50, minimum=1, maximum=100, section="Controladores", label="Velocidad inicial", description="Valor inicial del control de velocidad para cada robot.", step=1, suffix=" %")
 
 
