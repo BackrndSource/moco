@@ -20,10 +20,21 @@ class MiioDiscoveryWorker(QThread):
     scan_finished = pyqtSignal(list)
     scan_failed = pyqtSignal(str)
 
-    def __init__(self, broadcast: str, timeout: float | None = None, parent=None):
+    def __init__(
+        self,
+        broadcast: str,
+        timeout: float | None = None,
+        parent=None,
+        port: int | None = None,
+    ):
         super().__init__(parent)
         self.broadcast = broadcast
-        self.timeout = timeout if timeout is not None else DEFAULT_SETTINGS.miio_scan_timeout
+        self.port = port if port is not None else DEFAULT_SETTINGS.miio_discovery_port
+        self.timeout = (
+            timeout
+            if timeout is not None
+            else DEFAULT_SETTINGS.miio_discovery_timeout
+        )
 
     def run(self):
         deadline = time.monotonic() + self.timeout
@@ -32,7 +43,13 @@ class MiioDiscoveryWorker(QThread):
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 sock.bind(("", 0))
-                sock.sendto(MIIO_HELLO, (self.broadcast, MIIO_PORT))
+                logger.debug(
+                    "Sending Miio discovery to %s:%d (timeout %.2fs)",
+                    self.broadcast,
+                    self.port,
+                    self.timeout,
+                )
+                sock.sendto(MIIO_HELLO, (self.broadcast, self.port))
 
                 while not self.isInterruptionRequested():
                     remaining = deadline - time.monotonic()
@@ -49,10 +66,12 @@ class MiioDiscoveryWorker(QThread):
                     device_id = int.from_bytes(data[8:12], "big")
                     device_timestamp = struct.unpack(">I", data[12:16])[0]
                     found[address[0]] = (address[0], device_id, device_timestamp)
+                    logger.debug("Miio device discovered at %s", address[0])
         except OSError as error:
             logger.exception("Miio broadcast discovery failed")
             self.scan_failed.emit(str(error))
             return
 
         if not self.isInterruptionRequested():
+            logger.debug("Miio discovery finished with %d device(s)", len(found))
             self.scan_finished.emit(sorted(found.values()))

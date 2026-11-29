@@ -3,15 +3,25 @@
 import asyncio
 import ipaddress
 import logging
-import socket
 import time
 from typing import List, Optional, Tuple
 
-import psutil
 from PyQt5.QtCore import QThread, pyqtSignal
 from core.settings.model import DEFAULT_SETTINGS
+from core.network.discovery.network import (
+    detect_local_network as _detect_local_network,
+    limit_scan_network,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def detect_local_network(max_hosts: int | None = None):
+    """Backward-compatible LAN detector; shared subnet logic lives in network.py."""
+    local_ip, network = _detect_local_network()
+    max_hosts = max_hosts or DEFAULT_SETTINGS.lan_max_hosts
+    return local_ip, limit_scan_network(local_ip, network, max_hosts)
+
 
 class _HostProbePacer:
     """Space out host probes while still allowing their connections to overlap."""
@@ -34,54 +44,6 @@ class _HostProbePacer:
                 return True
             await asyncio.sleep(min(delay, 0.05))
         return False
-
-
-def detect_local_network(max_hosts: int | None = None) -> Tuple[str, ipaddress.IPv4Network]:
-    """Return the routed local IPv4 address and its likely subnet."""
-    max_hosts = max_hosts or DEFAULT_SETTINGS.lan_max_hosts
-    logger.debug("Detecting the local IPv4 address and subnet")
-    route_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        route_socket.connect(("10.255.255.255", 1))
-        local_ip = route_socket.getsockname()[0]
-    finally:
-        route_socket.close()
-    logger.debug("Selected routed local IPv4 address: %s", local_ip)
-
-    network = None
-    interface_name = None
-    for name, addresses in psutil.net_if_addrs().items():
-        for address in addresses:
-            if (
-                address.family == socket.AF_INET
-                and address.address == local_ip
-                and address.netmask
-            ):
-                network = ipaddress.ip_network(
-                    f"{local_ip}/{address.netmask}", strict=False
-                )
-                interface_name = name
-                break
-        if network is not None:
-            break
-
-    if network is None:
-        logger.debug("No IPv4 netmask found for local address %s", local_ip)
-        raise OSError(
-            f"No se encontró la máscara de red para la interfaz IPv4 {local_ip}"
-        )
-    logger.debug("Found subnet %s on interface %s", network, interface_name)
-
-    if network.num_addresses > max_hosts:
-        logger.debug(
-            "Subnet %s exceeds %d addresses; limiting discovery to a /24",
-            network,
-            max_hosts,
-        )
-        network = ipaddress.ip_network(f"{local_ip}/24", strict=False)
-
-    logger.debug("Using local network %s", network)
-    return local_ip, network
 
 
 class LanDiscoveryWorker(QThread):

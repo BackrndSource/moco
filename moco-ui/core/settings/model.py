@@ -46,11 +46,15 @@ class AppSettings:
     command_max_age: float = _setting(0.25, minimum=0.01, maximum=5.0, section="Comandos", label="Antigüedad máxima del comando", description="Descarta comandos que hayan esperado más tiempo.", step=0.05, decimals=2, suffix=" s")
     command_stop_repeat_interval_ms: int = _setting(200, minimum=20, maximum=2000, section="Comandos", label="Repetición de parada", description="Frecuencia de envío mientras se mantiene pulsado Stop.", step=10, suffix=" ms")
 
-    miio_scan_timeout: float = _setting(0.6, minimum=0.1, maximum=30.0, section="Descubrimiento Miio", label="Timeout Miio", description="Tiempo de escucha de respuestas tras el broadcast.", step=0.1, decimals=1, suffix=" s")
-    miio_auto_scan_interval: int = _setting(1, minimum=1, maximum=3600, section="Descubrimiento Miio", label="Intervalo Miio", description="Frecuencia del broadcast automático.", step=1, suffix=" s")
+    sangam_discovery_port: int = _setting(5556, minimum=1, maximum=65535, section="Descubrimiento Sangam", label="Puerto broadcast Sangam", description="Puerto UDP del servicio sangam-discovery.", step=1)
+    sangam_discovery_timeout: float = _setting(0.3, minimum=0.1, maximum=30.0, section="Descubrimiento Sangam", label="Timeout Sangam", description="Tiempo de espera para recibir respuestas del servicio sangam-discovery.", step=0.1, decimals=1, suffix=" s")
+    sangam_auto_discovery_interval: int = _setting(3, minimum=1, maximum=3600, section="Descubrimiento Sangam", label="Intervalo Sangam", description="Frecuencia del broadcast automático.", step=1, suffix=" s")
+    sangam_auto_discovery_robots: bool = _setting(False, minimum=0, maximum=1, section="Descubrimiento Sangam", label="Descubrir y añadir robots automáticamente", description="Busca robots Sangam periódicamente y añade los encontrados al manager, incluso al cambiar de pestaña.")
+
+    miio_discovery_port: int = _setting(54321, minimum=1, maximum=65535, section="Descubrimiento Miio", label="Puerto broadcast Miio", description="Puerto UDP donde se envía y reciben respuestas del broadcast Miio.", step=1)
+    miio_discovery_timeout: float = _setting(0.6, minimum=0.1, maximum=30.0, section="Descubrimiento Miio", label="Timeout Miio", description="Tiempo de escucha de respuestas tras el broadcast.", step=0.1, decimals=1, suffix=" s")
 
     lan_scan_timeout: float = _setting(0.6, minimum=0.05, maximum=30.0, section="Descubrimiento LAN", label="Timeout LAN", description="Tiempo máximo de espera por respuesta de cada dirección.", step=0.1, decimals=2, suffix=" s")
-    lan_auto_scan_interval: int = _setting(5, minimum=1, maximum=3600, section="Descubrimiento LAN", label="Intervalo de escaneo", description="Frecuencia del escaneo automático.", step=1, suffix=" s")
     lan_max_hosts: int = _setting(1024, minimum=16, maximum=65536, section="Descubrimiento LAN", label="Máximo de direcciones", description="Límite de direcciones que examina un escaneo.", step=16)
     lan_max_concurrency: int = _setting(256, minimum=1, maximum=4096, section="Descubrimiento LAN", label="Conexiones simultáneas", description="Máximo de comprobaciones de red concurrentes.", step=1)
     lan_probe_interval_ms: float = _setting(2.5, minimum=0.0, maximum=1000.0, section="Descubrimiento LAN", label="Pausa entre comprobaciones", description="Espaciado entre intentos para reducir ráfagas en la red.", step=0.1, decimals=1, suffix=" ms")

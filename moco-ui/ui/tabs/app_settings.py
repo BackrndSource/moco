@@ -2,7 +2,7 @@
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+    QCheckBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -56,7 +56,14 @@ class AppSettingsTab(BaseTab):
                 default_text.setProperty("visualRole", "settingsMetadata")
                 default_text.setToolTip(description)
                 details_layout.addWidget(default_text)
-                if isinstance(default, int):
+                if isinstance(default, bool):
+                    editor = QCheckBox()
+                    editor.setChecked(settings_manager.get(key))
+                    editor.toggled.connect(
+                        lambda checked, setting_key=key:
+                            settings_manager.set(setting_key, checked)
+                    )
+                elif isinstance(default, int):
                     editor = QSpinBox()
                     editor.setRange(
                         int(metadata["minimum"]), int(metadata["maximum"])
@@ -66,13 +73,15 @@ class AppSettingsTab(BaseTab):
                     editor.setRange(metadata["minimum"], metadata["maximum"])
                     editor.setDecimals(metadata["decimals"] or 2)
                     editor.setSingleStep(metadata["step"] or 0.1)
-                if metadata["suffix"]:
+                if not isinstance(default, bool) and metadata["suffix"]:
                     editor.setSuffix(metadata["suffix"])
                 editor.setToolTip(description)
-                editor.setValue(settings_manager.get(key))
-                editor.valueChanged.connect(
-                    lambda value, setting_key=key: settings_manager.set(setting_key, value)
-                )
+                if not isinstance(default, bool):
+                    editor.setValue(settings_manager.get(key))
+                    editor.valueChanged.connect(
+                        lambda value, setting_key=key:
+                            settings_manager.set(setting_key, value)
+                    )
                 self._editors[key] = editor
                 form.addRow(label_details, editor)
             page_layout.addWidget(group)
@@ -96,7 +105,16 @@ class AppSettingsTab(BaseTab):
 
     def _update_editor(self, key, value):
         editor = self._editors.get(key)
-        if editor is None or editor.value() == value:
+        if editor is None:
+            return
+        if isinstance(editor, QCheckBox):
+            if editor.isChecked() == value:
+                return
+            editor.blockSignals(True)
+            editor.setChecked(value)
+            editor.blockSignals(False)
+            return
+        if editor.value() == value:
             return
         editor.blockSignals(True)
         editor.setValue(value)

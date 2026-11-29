@@ -140,6 +140,7 @@ QPushButton:disabled {
 
 QPushButton#lanDeviceCard,
 QPushButton#miioDeviceCard,
+QPushButton#sangamDeviceCard,
 QPushButton#controllerCard {
     text-align: left;
     background-color: $surface_card;
@@ -149,12 +150,14 @@ QPushButton#controllerCard {
 }
 QPushButton#lanDeviceCard:hover,
 QPushButton#miioDeviceCard:hover,
+QPushButton#sangamDeviceCard:hover,
 QPushButton#controllerCard:hover {
     background-color: $surface_card_hover;
     border-color: $border_hover;
 }
 QPushButton#lanDeviceCard[selected="true"],
 QPushButton#miioDeviceCard[selected="true"],
+QPushButton#sangamDeviceCard[selected="true"],
 QPushButton#controllerCard[selected="true"] {
     background-color: $surface_selected;
     border-color: $accent;

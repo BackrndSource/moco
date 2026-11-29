@@ -70,6 +70,10 @@ class AppSettingsManager(QObject):
         default = getattr(DEFAULT_SETTINGS, key)
         low = definition.metadata["minimum"]
         high = definition.metadata["maximum"]
+        if isinstance(default, bool):
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} must be a boolean")
+            return value
         if isinstance(default, int):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{key} must be an integer")

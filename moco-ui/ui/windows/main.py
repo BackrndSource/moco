@@ -18,8 +18,7 @@ from core.robots.manager import RobotManager
 from core.settings.manager import AppSettingsManager
 from ui.tabs.test.tab import TestTab
 from ui.tabs.controller_settings.tab import ControllerSettingsTab
-from ui.tabs.lan_discovery import LanDiscoveryTab
-from ui.tabs.miio_discovery import MiioDiscoveryTab
+from ui.tabs.discovery.tab import DiscoveryTab
 from ui.tabs.app_settings import AppSettingsTab
 
 
@@ -57,21 +56,15 @@ class MainWindow(QMainWindow):
         self.test_tab.controller_selection_changed.connect(
             self._on_test_controller_selection_changed
         )
-        self.lan_discovery_tab = LanDiscoveryTab(
-            robot_manager=self.robot_manager,
-            settings_manager=self.settings_manager,
-        )
         self.test_tab.robot_connection_changed.connect(
             self._on_test_robot_connection_changed
         )
-        self.miio_discovery_tab = MiioDiscoveryTab(
+        self.discovery_tab = DiscoveryTab(
             robot_manager=self.robot_manager,
             settings_manager=self.settings_manager,
         )
-        self.lan_discovery_tab.device_selected.connect(self._connect_to_robot)
-        self.miio_discovery_tab.device_selected.connect(self._connect_to_robot)
-        self.lan_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
-        self.miio_discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
+        self.discovery_tab.device_selected.connect(self._connect_to_robot)
+        self.discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.controller_settings_tab = ControllerSettingsTab(self.controller_manager)
         self.app_settings_tab = AppSettingsTab(self.settings_manager)
         self.controller_settings_tab.preview_controller_changed.connect(
@@ -88,8 +81,7 @@ class MainWindow(QMainWindow):
         )
 
         self.tabs.addTab(self.main_tab, "Robots")
-        self.tabs.addTab(self.miio_discovery_tab, "Buscar robots (miio)")
-        self.tabs.addTab(self.lan_discovery_tab, "Buscar robots (LAN)")
+        self.tabs.addTab(self.discovery_tab, "Descubrimiento")
         self.tabs.addTab(self.controller_settings_tab, "Controladores")
         self.tabs.addTab(self.app_settings_tab, "Configuración")
         self.tabs.addTab(self.test_tab, "Test")
@@ -110,7 +102,7 @@ class MainWindow(QMainWindow):
 
     def _on_test_robot_connection_changed(self, robot_ip):
         excluded_ips = (robot_ip,) if robot_ip else ()
-        self.lan_discovery_tab.set_external_excluded_ips(excluded_ips)
+        self.discovery_tab.set_external_excluded_ips(excluded_ips)
 
     def _show_robots_tab(self):
         self.tabs.setCurrentWidget(self.main_tab)
@@ -124,14 +116,8 @@ class MainWindow(QMainWindow):
         self._active_tab = current_tab
 
         self._sync_joystick_input()
-        if self.tabs.widget(index) is self.lan_discovery_tab:
-            self.lan_discovery_tab.resume_automatic_scan()
-        else:
-            self.lan_discovery_tab.pause_automatic_scan()
-        if self.tabs.widget(index) is self.miio_discovery_tab:
-            self.miio_discovery_tab.resume_automatic_scan()
-        else:
-            self.miio_discovery_tab.pause_automatic_scan()
+        if self.tabs.widget(index) is self.discovery_tab:
+            self.discovery_tab.refresh_network()
 
     def _on_preview_controller_changed(self, controller_id: str):
         self._sync_joystick_input()
@@ -198,8 +184,7 @@ class MainWindow(QMainWindow):
         return True if handled else super().eventFilter(obj, event)
 
     def closeEvent(self, event):
-        self.lan_discovery_tab.stop_discovery()
-        self.miio_discovery_tab.stop_discovery()
+        self.discovery_tab.stop_discovery()
         self.controller_manager.set_joystick_input_enabled(False)
         self.controller_manager.stop()
         self.test_tab.stop_telemetry()
