@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 
 ROOT = Path(SPECPATH).resolve()
@@ -8,12 +8,12 @@ datas = [(str(ROOT / "ui" / "assets"), "ui/assets")]
 binaries = []
 hiddenimports = []
 
-# These packages use runtime imports and ship non-Python resources or libraries.
-for package in ("sdl2", "sdl2dll"):
-    package_datas, package_binaries, package_hiddenimports = collect_all(package)
-    datas.extend(package_datas)
-    binaries.extend(package_binaries)
-    hiddenimports.extend(package_hiddenimports)
+# PySDL2 is Python code. The sdl2dll package supplies SDL's native libraries.
+# Keep those libraries under their package path so they do not collide with
+# the Python `sdl2` package directory in PyInstaller's _internal folder.
+hiddenimports.extend(collect_submodules("sdl2"))
+hiddenimports.append("sdl2dll")
+binaries.extend(collect_dynamic_libs("sdl2dll"))
 
 # Collect only the OpenGL rendering modules used by the 3D view. Collecting all
 # of PyOpenGL also probes unrelated GLES and Tk integrations during the build.
