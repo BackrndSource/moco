@@ -29,11 +29,11 @@ jobs:
             architecture: x86
             artifact: windows-x86
           - runner: macos-15-intel
-            python-version: "3.13"
+            python-version: "3.11"
             architecture: x64
             artifact: macos-x64
           - runner: macos-15
-            python-version: "3.13"
+            python-version: "3.11"
             architecture: arm64
             artifact: macos-arm64
 
@@ -51,7 +51,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           architecture: ${{ matrix.architecture }}
 
-      - name: Install build dependencies
+      - name: Install macOS build dependencies
+        if: startsWith(matrix.artifact, 'macos-')
+        # NumPy 2.5 wheels link against the macOS 14 Accelerate API. Keep the
+        # macOS bundles compatible with older systems by using the 1.26 wheel.
+        run: python -m pip install -r requirements-build.txt "numpy==1.26.4"
+
+      - name: Install other build dependencies
+        if: ${{ !startsWith(matrix.artifact, 'macos-') }}
         run: python -m pip install -r requirements-build.txt
 
       - name: Build portable bundle
