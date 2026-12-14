@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 
 from PyInstaller.utils.hooks import (
     collect_all,
@@ -12,15 +13,17 @@ datas = [(str(ROOT / "ui" / "assets"), "ui/assets")]
 binaries = []
 hiddenimports = []
 
-# Keep the offline robot-install bundle self-contained, including Sangam
-# executables and local service/configuration templates.
-ROBOT_RESOURCES = ROOT / "resources" / "robot_install"
+# Include service templates in every build. Sangam
+# binaries and their dedicated manifest are optional for developer builds and
+# are supplied by the release workflow.
+ROBOT_RESOURCES = Path(
+    os.environ.get(
+        "MOCO_ROBOT_INSTALL_RESOURCES",
+        ROOT / "resources" / "robot_install",
+    )
+)
 robot_bundle = ROBOT_RESOURCES / "bundles" / "crl200s-armv7-musl"
 for source, destination in (
-    (
-        ROBOT_RESOURCES / "manifests" / "crl200s-musl.json",
-        "resources/robot_install/manifests",
-    ),
     (
         ROBOT_RESOURCES / "templates" / "sangamio.toml",
         "resources/robot_install/templates",
@@ -41,15 +44,32 @@ for source, destination in (
         ROBOT_RESOURCES / "templates" / "wpa_supplicant.conf",
         "resources/robot_install/templates",
     ),
-    (robot_bundle / "sangam-io", "resources/robot_install/bundles/crl200s-armv7-musl"),
+):
+    if not source.is_file():
+        raise FileNotFoundError(
+            f"Required offline robot-install resource is missing: {source}"
+        )
+    datas.append((str(source), destination))
+
+for source, destination in (
+    (
+        ROBOT_RESOURCES
+        / "manifests"
+        / "bundles"
+        / "crl200s-armv7-musl.json",
+        "resources/robot_install/manifests/bundles",
+    ),
+    (
+        robot_bundle / "sangam-io",
+        "resources/robot_install/bundles/crl200s-armv7-musl",
+    ),
     (
         robot_bundle / "sangam-discovery",
         "resources/robot_install/bundles/crl200s-armv7-musl",
     ),
 ):
-    if not source.is_file():
-        raise FileNotFoundError(f"Required offline robot-install resource is missing: {source}")
-    datas.append((str(source), destination))
+    if source.is_file():
+        datas.append((str(source), destination))
 
 # adb-shell USB support relies on libusb. Bundle its Python packages and the
 # platform-specific shared library so the portable app has no runtime download.

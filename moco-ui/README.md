@@ -76,11 +76,11 @@ Al probar un robot administrado se utiliza su sesión existente, que sigue perte
 
 La pestaña **Instalación** comprueba el modelo, la arquitectura ARMv7, los dispositivos serie, los servicios base y el acceso ADB root. Usa `adb-shell` con soporte USB y la biblioteca libusb incluida en el bundle de MOCO-ui; no necesita Android platform-tools ni conexión a Internet. Cada fila muestra el estado detectado y permite instalar o desinstalar un componente por separado.
 
-El bundle offline está en `resources/robot_install/`. Los ejecutables Sangam están en `bundles/crl200s-armv7-musl/`. `templates/` contiene los servicios `sangam-discovery.init`, `sangamio.init`, la configuración Wi-Fi y el helper `adb_shell`. MOCO-ui verifica los SHA-256 de los binarios antes de instalarlos. Discovery y SangamIO se pueden instalar y desinstalar por separado. Cada servicio se habilita con `/etc/init.d/<servicio> enable`.
+El bundle offline de instalacion esta en resources/robot_install/. templates/ contiene los servicios de Sangam, la configuracion Wi-Fi y el helper adb_shell. Los builds Sangam son opcionales en el checkout: cuando estan disponibles, MOCO-ui verifica sus SHA-256 con un manifiesto dedicado que contiene unicamente esos hashes. La compatibilidad del robot se evalua en core/robot_install/compatibility.py. Discovery y SangamIO se pueden instalar y desinstalar por separado. Cada servicio se habilita con /etc/init.d/<servicio> enable.
 
 La compatibilidad comprueba el servicio `/etc/init.d/robotManager`. El botón **Obtener acceso ADB root** espera la conexión USB, reemplaza `/bin/adb_shell`, elimina `/etc/rc.d/S90robotManager` y espera a que adb_shell active el acceso root. Si hay bloqueos de compatibilidad, primero muestra la evidencia; tras aceptar el aviso y volver a pulsar el botón, continúa con la preparación. Un servidor ADB local activo bloquea las operaciones con el robot; se puede detener desde la propia pestaña. El botón **Restaurar robotManager** ejecuta `enable` y elimina `/bin/adb_shell`, sin depender de un estado local pendiente. Cada componente mantiene una copia local del estado previo y copias `.bak` cuando corresponda para que su desinstalación individual restaure los archivos modificados. Al instalar SangamIO, MOCO-ui detiene y conserva `AuxCtrl` como `AuxCtrl.bak`; al desinstalar SangamIO restaura AuxCtrl.
 
-Se consideran compatibles Viomi V6, Viomi V7 y la imagen V6 de DustBuilder usada para el downgrade de robots V7/V8. Viomi V8 se detecta, pero queda bloqueado por posibles interferencias de procesos con /dev/ttyS3; se recomienda hacer downgrade a V6 con DustBuilder. Los demás modelos o firmware quedan bloqueados; los requisitos técnicos del hardware también se comprueban.
+Se admiten Viomi V6, Viomi V7 y la imagen V6 de DustBuilder usada para downgradear robots V7/V8. Viomi V8 se detecta, pero la instalacion sigue bloqueada por las interferencias del firmware con /dev/ttyS3; los binarios ARMv7 musl son compatibles, pero el firmware puede impedir el funcionamiento seguro del puerto. Se recomienda hacer downgrade a V6 con DustBuilder. Los demas modelos quedan bloqueados.
 
 La misma pestaña permite consultar y administrar las redes de `/etc/wifi/wpa_supplicant.conf`: se pueden agregar o eliminar ESSID, contraseña y prioridad. `ctrl_interface`, `update_config`, `scan_ssid` y `key_mgmt` se escriben con sus valores fijos. Antes de modificar el archivo se conserva una copia `.bak` junto al original.
 
@@ -103,9 +103,32 @@ python -m pip install -r requirements-build.txt
 python build.py
 ~~~
 
+Para probar builds propios, coloca uno o ambos ejecutables ARMv7 musl en
+`resources/robot_install/bundles/crl200s-armv7-musl/`; esos archivos locales
+estan ignorados por Git. El empaquetador calcula sus SHA-256 y genera un
+manifiesto dedicado en la carpeta temporal del build. Tambien se puede indicar
+otro directorio con `python build.py --robot-bundle-dir RUTA`. Al ejecutar desde
+el checkout, si el manifiesto dedicado no existe pero hay binarios, MOCO-ui lo
+genera al intentar instalar. Si faltan tanto el manifiesto como los binarios,
+la instalacion falla con un mensaje indicando donde ponerlos. En una app
+empaquetada, un manifiesto ausente se considera un paquete incompleto y no se
+genera automaticamente. Si reemplazas un binario mientras ejecutas desde el
+checkout, elimina
+`resources/robot_install/manifests/bundles/crl200s-armv7-musl.json` para
+regenerar sus hashes; `python build.py` siempre los vuelve a calcular en la
+carpeta temporal.
+
 El resultado queda en dist/<sistema>-<arquitectura>/MocoUI/ y en dist/moco-ui-<sistema>-<arquitectura>.zip. Copia o extrae el directorio completo; las bibliotecas de Qt y SDL2 deben permanecer junto al ejecutable. En Windows se inicia MocoUI.exe; en macOS y Linux, MocoUI.
 
 El workflow de [GitHub Actions](../.github/workflows/moco-ui-build.yml) genera paquetes para Linux x64, Windows x64, Windows x86, macOS Intel y Apple Silicon. Los artefactos se descargan desde la ejecución del workflow. Cada bundle corresponde a la plataforma y arquitectura con las que se compiló.
+
+## Publicar una versión
+
+Al publicar un tag `vX.Y.Z`, el workflow de [release](../.github/workflows/release.yml)
+compila y aplica strip a SangamIO y Discovery para ARMv7 musl. Después incluye
+ambos binarios en los paquetes de MOCO-ui y adjunta también cada ejecutable por
+separado. La ejecución crea un borrador de GitHub Release con los checksums;
+revisa los assets y publícalo desde GitHub.
 
 ## Estructura
 
@@ -121,7 +144,7 @@ moco-ui/
 │   ├── settings/          # Configuración general
 │   └── persistence/       # Almacenamiento JSON reutilizable
 ├── resources/
-│   └── robot_install/     # Bundle ARMv7 musl, manifiesto SHA-256 y plantillas
+│   └── robot_install/     # Plantillas y recursos locales para la instalacion offline
 ├── proto/                 # Mensajes Protocol Buffers
 └── ui/
     ├── tabs/              # Robots, descubrimiento, instalación, ajustes y Test

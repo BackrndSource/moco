@@ -1,11 +1,17 @@
 """Build and zip a platform-specific, offline Moco UI bundle."""
 
+import argparse
+import os
 import platform
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
+
+from core.robot_install.bundle_manifest import BUNDLE_ID, generate_manifest
 
 
 ROOT = Path(__file__).resolve().parent
@@ -29,28 +35,50 @@ def _platform_tag() -> str:
     return f"{system}-{architecture}"
 
 
-def build():
+def build(robot_bundle_dir: Path | None = None):
     platform_tag = _platform_tag()
     platform_output = ROOT / "dist" / platform_tag
     work_dir = ROOT / "build" / platform_tag
     archive_path = ROOT / "dist" / f"{ARCHIVE_PREFIX}-{platform_tag}.zip"
+    source_resources = ROOT / "resources" / "robot_install"
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "PyInstaller",
-            "--clean",
-            "--noconfirm",
-            "--distpath",
-            str(platform_output),
-            "--workpath",
-            str(work_dir),
-            str(ROOT / "moco-ui.spec"),
-        ],
-        cwd=ROOT,
-        check=True,
-    )
+    with tempfile.TemporaryDirectory(prefix="moco-robot-resources-") as temporary:
+        staged_resources = Path(temporary) / "robot_install"
+        shutil.copytree(source_resources, staged_resources)
+
+        if robot_bundle_dir is not None:
+            input_bundle = Path(robot_bundle_dir).expanduser().resolve()
+            if not input_bundle.is_dir():
+                raise FileNotFoundError(f"Robot bundle directory not found: {input_bundle}")
+            destination_bundle = staged_resources / "bundles" / BUNDLE_ID
+            destination_bundle.mkdir(parents=True, exist_ok=True)
+            for binary_name in ("sangam-io", "sangam-discovery"):
+                (destination_bundle / binary_name).unlink(missing_ok=True)
+                source_binary = input_bundle / binary_name
+                if source_binary.is_file():
+                    shutil.copy2(source_binary, destination_bundle / binary_name)
+
+        generate_manifest(staged_resources)
+
+        environment = dict(os.environ)
+        environment["MOCO_ROBOT_INSTALL_RESOURCES"] = str(staged_resources)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "PyInstaller",
+                "--clean",
+                "--noconfirm",
+                "--distpath",
+                str(platform_output),
+                "--workpath",
+                str(work_dir),
+                str(ROOT / "moco-ui.spec"),
+            ],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+        )
 
     application_dir = platform_output / APPLICATION_NAME
     if not application_dir.is_dir():
@@ -66,4 +94,14 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--robot-bundle-dir",
+        type=Path,
+        help=(
+            "Directorio opcional con sangam-io y/o sangam-discovery. "
+            "Si no se indica, usa los builds locales de resources/robot_install."
+        ),
+    )
+    arguments = parser.parse_args()
+    build(arguments.robot_bundle_dir)

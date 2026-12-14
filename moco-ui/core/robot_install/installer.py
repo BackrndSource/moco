@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .adb_client import AdbShellClient
+from .bundle_manifest import BUNDLE_ID, BundleManifestError, load_manifest
 from .compatibility import CompatibilityReport, inspect_robot
 
 Progress = Callable[[str], None]
@@ -104,7 +105,6 @@ class RobotInstaller:
         self.key_directory = self.data_directory / "adb-key"
         self.client = AdbShellClient(self.key_directory, serial=self.serial)
         self.resource_root = _resource_root()
-        self.manifest_path = self.resource_root / "manifests" / "crl200s-musl.json"
 
     def installation_status(self) -> dict[str, dict[str, bool]]:
         """Report each installable component and the ADB handoff independently."""
@@ -656,40 +656,35 @@ class RobotInstaller:
     def _verified_bundle(
         self, component: str, allow_hash_mismatch: bool = False
     ) -> dict[str, Path]:
-        if not self.manifest_path.is_file():
-            raise InstallerError(f"Falta el manifiesto local: {self.manifest_path}")
-        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("bundle_id") != "crl200s-armv7-musl":
-            raise InstallerError(
-                "El bundle local no es el perfil CRL-200S ARMv7 musl esperado."
+        try:
+            manifest = load_manifest(
+                self.resource_root,
+                generate_if_missing=not bool(getattr(sys, "_MEIPASS", None)),
             )
+        except BundleManifestError as error:
+            raise InstallerError(str(error)) from error
         binary_name = {
             "sangam-io": "sangam-io",
             "sangam-discovery": "sangam-discovery",
         }.get(component)
         result = {}
-        resource_root = self.resource_root.resolve()
         if binary_name:
-            metadata = manifest.get("binaries", {}).get(binary_name)
-            if not isinstance(metadata, dict) or not metadata.get("path"):
+            expected_digest = manifest.get(binary_name)
+            if not isinstance(expected_digest, str):
                 raise InstallerError(
-                    f"El manifiesto no contiene el binario requerido {binary_name}."
+                    f"El manifiesto SHA-256 del bundle no declara {binary_name}. "
+                    "Regenera el manifiesto local del bundle."
                 )
-            path = (self.resource_root / metadata["path"]).resolve()
-            if not path.is_relative_to(resource_root):
-                raise InstallerError(
-                    f"La ruta del binario {binary_name} sale del bundle local."
-                )
+            path = self.resource_root / "bundles" / BUNDLE_ID / binary_name
             if not path.is_file():
                 raise InstallerError(f"Falta el binario offline {binary_name}: {path}")
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if digest.casefold() != str(metadata.get("sha256", "")).casefold():
+            if digest.casefold() != expected_digest.casefold():
                 if not allow_hash_mismatch:
                     raise InstallerError(
                         f"SHA256_MISMATCH: El SHA-256 de {binary_name} no coincide con el manifiesto."
                     )
             result[binary_name] = path
-
         if component == "sangam-io":
             result["sangamio.toml"] = _repository_template("sangamio.toml")
             result["sangamio.init"] = _repository_template("sangamio.init")
