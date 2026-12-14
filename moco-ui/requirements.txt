@@ -17,7 +17,7 @@ pyqtgraph>=0.13.0
 PyOpenGL>=3.1.6
 
 # Numerical computations
-numpy>=1.21.0
+numpy==1.26.4
 
 # Local interface addresses and subnet masks for LAN discovery
 psutil>=5.9.0

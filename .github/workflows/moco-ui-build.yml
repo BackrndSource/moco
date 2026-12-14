@@ -2,7 +2,13 @@ name: Build Moco UI bundles
 
 on:
   push:
+    paths:
+      - "moco-ui/**"
+      - "!moco-ui/README.md"
   pull_request:
+    paths:
+      - "moco-ui/**"
+      - "!moco-ui/README.md"
   workflow_dispatch:
 
 permissions:
@@ -24,10 +30,6 @@ jobs:
             python-version: "3.13"
             architecture: x64
             artifact: windows-x64
-          - runner: windows-2025
-            python-version: "3.11"
-            architecture: x86
-            artifact: windows-x86
           - runner: macos-15-intel
             python-version: "3.11"
             architecture: x64
