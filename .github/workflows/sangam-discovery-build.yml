@@ -7,12 +7,14 @@ on:
       - ".github/workflows/sangam-discovery-build.yml"
       - "!sangam-discovery/README.md"
       - "!sangam-discovery/docs/**"
+      - "!docs/**"
   pull_request:
     paths:
       - "sangam-discovery/**"
       - ".github/workflows/sangam-discovery-build.yml"
       - "!sangam-discovery/README.md"
       - "!sangam-discovery/docs/**"
+      - "!docs/**"
   workflow_dispatch:
 
 permissions:
@@ -57,6 +59,14 @@ jobs:
 
       - name: Build release binary
         run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf
+
+      - name: Strip release binary
+        shell: bash
+        run: |
+          rustup component add llvm-tools-preview
+          objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
+          test -n "$objcopy"
+          "$objcopy" --strip-all target/armv7-unknown-linux-musleabihf/release/sangam-discovery
 
       - name: Upload ARMv7 musl binary
         uses: actions/upload-artifact@v6
