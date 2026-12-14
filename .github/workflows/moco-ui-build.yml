@@ -23,11 +23,22 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
+  ensure-sangam-binaries:
+    name: Reuse or build Sangam binaries
+    if: ${{ !inputs.include_sangam_binaries }}
+    uses: ./.github/workflows/sangam-rust-build.yml
+    with:
+      component: both
+      prefer_latest_artifacts: true
+
   build:
     name: Build ${{ matrix.artifact }}
+    needs: ensure-sangam-binaries
+    if: ${{ always() && (needs.ensure-sangam-binaries.result == 'success' || needs.ensure-sangam-binaries.result == 'skipped') }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -59,14 +70,12 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Download SangamIO binary
-        if: ${{ inputs.include_sangam_binaries }}
         uses: actions/download-artifact@v8
         with:
           name: sangam-io-armv7-musl
           path: moco-ui/release-bundles
 
       - name: Download Sangam Discovery binary
-        if: ${{ inputs.include_sangam_binaries }}
         uses: actions/download-artifact@v8
         with:
           name: sangam-discovery-armv7-musl
@@ -89,12 +98,7 @@ jobs:
         run: python -m pip install -r requirements-build.txt
 
       - name: Build portable bundle with Sangam binaries
-        if: ${{ inputs.include_sangam_binaries }}
         run: python build.py --robot-bundle-dir release-bundles
-
-      - name: Build portable bundle
-        if: ${{ !inputs.include_sangam_binaries }}
-        run: python build.py
 
       - name: Upload bundle
         uses: actions/upload-artifact@v6
