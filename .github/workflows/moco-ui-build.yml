@@ -4,11 +4,15 @@ on:
   push:
     paths:
       - "moco-ui/**"
+      - ".github/workflows/moco-ui-build.yml"
       - "!moco-ui/README.md"
+      - "!moco-ui/docs/**"
   pull_request:
     paths:
       - "moco-ui/**"
+      - ".github/workflows/moco-ui-build.yml"
       - "!moco-ui/README.md"
+      - "!moco-ui/docs/**"
   workflow_dispatch:
 
 permissions:
