@@ -186,4 +186,7 @@ export PROTOC=/ruta/a/protoc              # Linux / macOS
 
 **`zig` no se reconoce**: cierra y abre la terminal para recargar el PATH.
 
-**Aviso `unstable feature ... neon`**: es solo un warning, no impide compilar.
+**Aviso `unstable feature ... neon`**: elimina `-C target-feature=+neon` de
+`.cargo/config.toml` y conserva `-C target-cpu=cortex-a7`. El target CPU aplica
+las características de Cortex-A7 y evita habilitar NEON con un flag que Rust
+está retirando.
