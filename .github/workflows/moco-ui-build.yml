@@ -14,6 +14,13 @@ on:
       - "!moco-ui/README.md"
       - "!moco-ui/docs/**"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      include_sangam_binaries:
+        description: Include the Sangam ARMv7 musl artifacts in the app bundle
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,6 +58,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
+      - name: Download SangamIO binary
+        if: ${{ inputs.include_sangam_binaries }}
+        uses: actions/download-artifact@v8
+        with:
+          name: sangam-io-armv7-musl
+          path: moco-ui/release-bundles
+
+      - name: Download Sangam Discovery binary
+        if: ${{ inputs.include_sangam_binaries }}
+        uses: actions/download-artifact@v8
+        with:
+          name: sangam-discovery-armv7-musl
+          path: moco-ui/release-bundles
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -67,7 +88,12 @@ jobs:
         if: ${{ !startsWith(matrix.artifact, 'macos-') }}
         run: python -m pip install -r requirements-build.txt
 
+      - name: Build portable bundle with Sangam binaries
+        if: ${{ inputs.include_sangam_binaries }}
+        run: python build.py --robot-bundle-dir release-bundles
+
       - name: Build portable bundle
+        if: ${{ !inputs.include_sangam_binaries }}
         run: python build.py
 
       - name: Upload bundle

@@ -1,0 +1,104 @@
+name: Reusable Sangam Rust build
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: Sangam component to build (sangam-io, sangam-discovery, or both)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ARMv7 musl ${{ inputs.component }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Validate component
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          case "$COMPONENT" in
+            sangam-io|sangam-discovery|both) ;;
+            *) echo "Unsupported Sangam component: $COMPONENT" >&2; exit 1 ;;
+          esac
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabihf
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install protobuf compiler
+        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'both' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes protobuf-compiler
+
+      - name: Install Zig
+        run: python -m pip install ziglang==0.14.1
+
+      - name: Add Zig command to PATH
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/zig-bin"
+          printf '#!/usr/bin/env bash\nexec python -m ziglang "$@"\n' > "$RUNNER_TEMP/zig-bin/zig"
+          chmod +x "$RUNNER_TEMP/zig-bin/zig"
+          echo "$RUNNER_TEMP/zig-bin" >> "$GITHUB_PATH"
+
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --locked
+
+      - name: Build SangamIO
+        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'both' }}
+        working-directory: sangam-io
+        run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf --bin sangam-io
+
+      - name: Build Sangam Discovery
+        if: ${{ inputs.component == 'sangam-discovery' || inputs.component == 'both' }}
+        working-directory: sangam-discovery
+        run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf
+
+      - name: Install LLVM strip tools
+        run: rustup component add llvm-tools-preview
+
+      - name: Strip SangamIO
+        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'both' }}
+        shell: bash
+        run: |
+          objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
+          test -n "$objcopy"
+          "$objcopy" --strip-all sangam-io/target/armv7-unknown-linux-musleabihf/release/sangam-io
+
+      - name: Strip Sangam Discovery
+        if: ${{ inputs.component == 'sangam-discovery' || inputs.component == 'both' }}
+        shell: bash
+        run: |
+          objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
+          test -n "$objcopy"
+          "$objcopy" --strip-all sangam-discovery/target/armv7-unknown-linux-musleabihf/release/sangam-discovery
+
+      - name: Upload SangamIO binary
+        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'both' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: sangam-io-armv7-musl
+          path: sangam-io/target/armv7-unknown-linux-musleabihf/release/sangam-io
+          if-no-files-found: error
+
+      - name: Upload Sangam Discovery binary
+        if: ${{ inputs.component == 'sangam-discovery' || inputs.component == 'both' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: sangam-discovery-armv7-musl
+          path: sangam-discovery/target/armv7-unknown-linux-musleabihf/release/sangam-discovery
+          if-no-files-found: error

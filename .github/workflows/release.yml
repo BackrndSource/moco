@@ -1,0 +1,56 @@
+name: Publish Moco UI and Sangam bundles
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-sangam:
+    name: Build Sangam ARMv7 musl binaries
+    uses: ./.github/workflows/sangam-rust-build.yml
+    with:
+      component: both
+
+  build-moco-ui:
+    name: Build Moco UI bundles with Sangam binaries
+    needs: build-sangam
+    uses: ./.github/workflows/moco-ui-build.yml
+    with:
+      include_sangam_binaries: true
+
+  publish-release:
+    name: Create draft GitHub release
+    needs:
+      - build-sangam
+      - build-moco-ui
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*"
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
