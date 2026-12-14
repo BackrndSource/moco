@@ -1,12 +1,63 @@
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_all,
+    collect_dynamic_libs,
+    collect_submodules,
+)
 
 
 ROOT = Path(SPECPATH).resolve()
 datas = [(str(ROOT / "ui" / "assets"), "ui/assets")]
 binaries = []
 hiddenimports = []
+
+# Keep the offline robot-install bundle self-contained, including Sangam
+# executables and local service/configuration templates.
+ROBOT_RESOURCES = ROOT / "resources" / "robot_install"
+robot_bundle = ROBOT_RESOURCES / "bundles" / "crl200s-armv7-musl"
+for source, destination in (
+    (
+        ROBOT_RESOURCES / "manifests" / "crl200s-musl.json",
+        "resources/robot_install/manifests",
+    ),
+    (
+        ROBOT_RESOURCES / "templates" / "sangamio.toml",
+        "resources/robot_install/templates",
+    ),
+    (
+        ROBOT_RESOURCES / "templates" / "sangamio.init",
+        "resources/robot_install/templates",
+    ),
+    (
+        ROBOT_RESOURCES / "templates" / "sangam-discovery.init",
+        "resources/robot_install/templates",
+    ),
+    (
+        ROBOT_RESOURCES / "templates" / "adb_shell",
+        "resources/robot_install/templates",
+    ),
+    (
+        ROBOT_RESOURCES / "templates" / "wpa_supplicant.conf",
+        "resources/robot_install/templates",
+    ),
+    (robot_bundle / "sangam-io", "resources/robot_install/bundles/crl200s-armv7-musl"),
+    (
+        robot_bundle / "sangam-discovery",
+        "resources/robot_install/bundles/crl200s-armv7-musl",
+    ),
+):
+    if not source.is_file():
+        raise FileNotFoundError(f"Required offline robot-install resource is missing: {source}")
+    datas.append((str(source), destination))
+
+# adb-shell USB support relies on libusb. Bundle its Python packages and the
+# platform-specific shared library so the portable app has no runtime download.
+for package in ("adb_shell", "usb1", "libusb_package"):
+    package_datas, package_binaries, package_hiddenimports = collect_all(package)
+    datas.extend(package_datas)
+    binaries.extend(package_binaries)
+    hiddenimports.extend(package_hiddenimports)
 
 # PySDL2 is Python code. The sdl2dll package supplies SDL's native libraries.
 # Keep those libraries under their package path so they do not collide with

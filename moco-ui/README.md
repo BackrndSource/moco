@@ -72,6 +72,20 @@ La pestaña **Test** sirve para examinar un robot y comprobar sus controles. Pue
 
 Al probar un robot administrado se utiliza su sesión existente, que sigue perteneciendo a **Robots**. Una dirección que no esté en el manager utiliza una conexión temporal; al desconectar o salir de **Test**, esa sesión temporal se cierra.
 
+### Instalación Sangam por USB
+
+La pestaña **Instalación** comprueba el modelo, la arquitectura ARMv7, los dispositivos serie, los servicios base y el acceso ADB root. Usa `adb-shell` con soporte USB y la biblioteca libusb incluida en el bundle de MOCO-ui; no necesita Android platform-tools ni conexión a Internet. Cada fila muestra el estado detectado y permite instalar o desinstalar un componente por separado.
+
+El bundle offline está en `resources/robot_install/`. Los ejecutables Sangam están en `bundles/crl200s-armv7-musl/`. `templates/` contiene los servicios `sangam-discovery.init`, `sangamio.init`, la configuración Wi-Fi y el helper `adb_shell`. MOCO-ui verifica los SHA-256 de los binarios antes de instalarlos. Discovery y SangamIO se pueden instalar y desinstalar por separado. Cada servicio se habilita con `/etc/init.d/<servicio> enable`.
+
+La compatibilidad comprueba el servicio `/etc/init.d/robotManager`. El botón **Obtener acceso ADB root** espera la conexión USB, reemplaza `/bin/adb_shell`, elimina `/etc/rc.d/S90robotManager` y espera a que adb_shell active el acceso root. Si hay bloqueos de compatibilidad, primero muestra la evidencia; tras aceptar el aviso y volver a pulsar el botón, continúa con la preparación. Un servidor ADB local activo bloquea las operaciones con el robot; se puede detener desde la propia pestaña. El botón **Restaurar robotManager** ejecuta `enable` y elimina `/bin/adb_shell`, sin depender de un estado local pendiente. Cada componente mantiene una copia local del estado previo y copias `.bak` cuando corresponda para que su desinstalación individual restaure los archivos modificados. Al instalar SangamIO, MOCO-ui detiene y conserva `AuxCtrl` como `AuxCtrl.bak`; al desinstalar SangamIO restaura AuxCtrl.
+
+Se consideran compatibles Viomi V6, Viomi V7 y la imagen V6 de DustBuilder usada para el downgrade de robots V7/V8. Viomi V8 se detecta, pero queda bloqueado por posibles interferencias de procesos con /dev/ttyS3; se recomienda hacer downgrade a V6 con DustBuilder. Los demás modelos o firmware quedan bloqueados; los requisitos técnicos del hardware también se comprueban.
+
+La misma pestaña permite consultar y administrar las redes de `/etc/wifi/wpa_supplicant.conf`: se pueden agregar o eliminar ESSID, contraseña y prioridad. `ctrl_interface`, `update_config`, `scan_ssid` y `key_mgmt` se escriben con sus valores fijos. Antes de modificar el archivo se conserva una copia `.bak` junto al original.
+
+En Windows hace falta que el dispositivo tenga un controlador compatible con libusb (WinUSB o libusbK); MOCO-ui incluye la biblioteca de usuario, pero no instala controladores. Al iniciar, la pestaña consulta el servidor ADB local sin abrir la conexión USB al robot. Si el servidor está activo, bloquea todas las operaciones con el robot hasta detenerlo con **Detener servidor ADB local**. Apaga el robot, desconecta el USB y la batería, pulsa **Obtener acceso ADB root** y conecta el cable USB solo cuando la aplicación indique que está esperando. Después de inyectar `adb_shell`, espera a que la aplicación confirme el acceso root. Si `adb.exe` funciona pero MOCO-ui muestra `LIBUSB_ERROR_ACCESS (-3)`, usa el botón de detener el servidor; esto desconecta temporalmente los demás dispositivos ADB del equipo. En Linux puede hacer falta una regla udev que permita abrir el USB. En macOS y Linux no se requiere una instalación separada de libusb en el bundle portable.
+
 ### Configuración
 
 La pestaña **Configuración** agrupa parámetros generales en secciones de conexión, comandos, telemetría, descubrimiento LAN y Miio, y controladores. Los perfiles y las curvas de movimiento se editan por controlador en **Controladores**. Las etiquetas de configuración ofrecen información adicional al pasar el puntero sobre ellas. Cada sección permite restaurar sus valores predeterminados.
@@ -103,11 +117,14 @@ moco-ui/
 │   ├── controllers/       # Controladores y perfiles de movimiento
 │   ├── network/           # Descubrimiento y comunicación SangamIO
 │   ├── robots/            # Manager, sesiones y lógica de movimiento
+│   ├── robot_install/     # ADB USB, comprobación, instalación offline y reversión
 │   ├── settings/          # Configuración general
 │   └── persistence/       # Almacenamiento JSON reutilizable
+├── resources/
+│   └── robot_install/     # Bundle ARMv7 musl, manifiesto SHA-256 y plantillas
 ├── proto/                 # Mensajes Protocol Buffers
 └── ui/
-    ├── tabs/              # Robots, descubrimiento, ajustes y Test
+    ├── tabs/              # Robots, descubrimiento, instalación, ajustes y Test
     ├── widgets/           # Tarjetas, controles y vista 3D
     └── theme/             # Colores, estilos y métricas visuales
 ~~~

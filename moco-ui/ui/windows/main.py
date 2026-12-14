@@ -6,6 +6,7 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QSpinBox,
     QTabWidget,
     QWidget,
@@ -20,6 +21,7 @@ from ui.tabs.test.tab import TestTab
 from ui.tabs.controller_settings.tab import ControllerSettingsTab
 from ui.tabs.discovery.tab import DiscoveryTab
 from ui.tabs.app_settings import AppSettingsTab
+from ui.tabs.robot_install import RobotInstallTab
 
 
 class MainWindow(QMainWindow):
@@ -67,6 +69,7 @@ class MainWindow(QMainWindow):
         self.discovery_tab.robots_tab_requested.connect(self._show_robots_tab)
         self.controller_settings_tab = ControllerSettingsTab(self.controller_manager)
         self.app_settings_tab = AppSettingsTab(self.settings_manager)
+        self.robot_install_tab = RobotInstallTab()
         self.controller_settings_tab.preview_controller_changed.connect(
             self._on_preview_controller_changed
         )
@@ -85,6 +88,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.controller_settings_tab, "Controladores")
         self.tabs.addTab(self.app_settings_tab, "Configuración")
         self.tabs.addTab(self.test_tab, "Test")
+        self.tabs.addTab(self.robot_install_tab, "Instalación")
         self._active_tab = self.tabs.currentWidget()
         self.tabs.currentChanged.connect(self._handle_tab_changed)
         application = QApplication.instance()
@@ -184,6 +188,14 @@ class MainWindow(QMainWindow):
         return True if handled else super().eventFilter(obj, event)
 
     def closeEvent(self, event):
+        if self.robot_install_tab.has_active_operation:
+            QMessageBox.warning(
+                self,
+                "Instalación en curso",
+                "Espera a que termine la operación ADB antes de cerrar MOCO-ui.",
+            )
+            event.ignore()
+            return
         self.discovery_tab.stop_discovery()
         self.controller_manager.set_joystick_input_enabled(False)
         self.controller_manager.stop()

@@ -32,7 +32,7 @@ QToolTip {
 }
 
 QLabel, QGroupBox, QCheckBox, QComboBox, QPushButton,
-QLineEdit, QSpinBox, QDoubleSpinBox, QTableWidget,
+QLineEdit, QSpinBox, QDoubleSpinBox, QTableWidget, QPlainTextEdit, QTextEdit,
 QHeaderView::section {
     color: $text;
 }
@@ -52,6 +52,14 @@ QGroupBox::title {
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
     background-color: $surface_input;
+    border: $border_width solid $border_input;
+    border-radius: $radius_medium;
+    padding: $padding_input;
+    selection-background-color: $accent;
+}
+QPlainTextEdit, QTextEdit {
+    background-color: $surface_input;
+    color: $text;
     border: $border_width solid $border_input;
     border-radius: $radius_medium;
     padding: $padding_input;
@@ -147,6 +155,11 @@ QPushButton#controllerCard {
     border: $border_width solid $border;
     border-radius: $radius_card;
     padding: $padding_card;
+}
+QWidget#wifiNetworkCard {
+    background-color: $surface_card;
+    border: $border_width solid $border;
+    border-radius: $radius_card;
 }
 QPushButton#lanDeviceCard:hover,
 QPushButton#miioDeviceCard:hover,

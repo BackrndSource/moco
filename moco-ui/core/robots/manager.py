@@ -344,12 +344,19 @@ class RobotManager(QObject):
         else:
             connection = "connected"
             message = runtime.tcp_message
+        battery_level = runtime.state.battery_level
+        battery_voltage = runtime.state.battery_voltage
+        is_charging = runtime.state.is_charging
+        if runtime.tcp_connection == "disconnected":
+            battery_level = None
+            battery_voltage = None
+            is_charging = None
         runtime.state = RobotRuntimeState(
             connection=connection,
             message=message,
-            battery_level=runtime.state.battery_level,
-            battery_voltage=runtime.state.battery_voltage,
-            is_charging=runtime.state.is_charging,
+            battery_level=battery_level,
+            battery_voltage=battery_voltage,
+            is_charging=is_charging,
         )
         self.robot_state_changed.emit(ip, runtime.state)
 
