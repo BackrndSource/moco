@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QGridLayout,
     QScrollArea,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -89,7 +90,21 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self._empty_label = QLabel(empty_message)
         self._empty_label.setWordWrap(True)
         self.scroll_area.setWidget(self._container)
+        self.scroll_area.verticalScrollBar().rangeChanged.connect(
+            self._update_scrollbar_margin
+        )
         layout.addWidget(self.scroll_area)
+
+    def _update_scrollbar_margin(self, minimum: int, maximum: int):
+        left, top, base_right, bottom = CARD_LIST_MARGINS
+        scrollbar_margin = (
+            self.scroll_area.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+            if maximum > minimum
+            else 0
+        )
+        self._cards_layout.setContentsMargins(
+            left, top, base_right + scrollbar_margin, bottom
+        )
 
     @property
     def selected_keys(self) -> tuple[str, ...]:
