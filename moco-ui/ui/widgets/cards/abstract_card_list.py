@@ -1,7 +1,7 @@
 """Shared selection and scrolling behavior for card-based lists."""
 
 from enum import Enum
-from typing import Generic, TypeVar
+from typing import Callable, Generic, TypeVar
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -53,6 +53,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         selection_mode: CardSelectionMode = CardSelectionMode.SINGLE,
         allow_empty_selection: bool = False,
         column_count: int = 1,
+        sort_key: Callable[[ItemT], object] | None = None,
         parent=None,
     ):
         if type(self) is AbstractCardList:
@@ -69,6 +70,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         self._selection_mode = selection_mode
         self._allow_empty_selection = allow_empty_selection
         self._column_count = column_count
+        self._sort_key = sort_key
         self._cards: dict[str, QWidget] = {}
         self._selected_keys: set[str] = set()
 
@@ -116,7 +118,7 @@ class AbstractCardList(QWidget, Generic[ItemT]):
         selected_keys: tuple[str, ...] | list[str] | None = None,
     ) -> tuple[str, ...]:
         """Replace list contents and restore the requested selection if possible."""
-        items = tuple(items)
+        items = self._sort_items(items)
         keys = tuple(self._item_key(item) for item in items)
         if any(not key for key in keys) or len(set(keys)) != len(keys):
             raise ValueError("Card list item keys must be non-empty and unique.")
@@ -190,6 +192,13 @@ class AbstractCardList(QWidget, Generic[ItemT]):
             1,
         )
         return self.selected_keys
+
+    def _sort_items(self, items) -> tuple[ItemT, ...]:
+        """Apply this list's optional ordering whenever its items are replaced."""
+        items = tuple(items)
+        if self._sort_key is None:
+            return items
+        return tuple(sorted(items, key=self._sort_key))
 
     def set_column_count(self, column_count: int):
         """Reflow existing cards into a different number of grid columns."""

@@ -54,8 +54,10 @@ class WifiNetworkCardList(AbstractCardList[WifiNetworkItem]):
             "No hay redes Wi-Fi configuradas.",
             CardSelectionMode.NONE,
             column_count=1,
+            sort_key=lambda item: (-item.priority, item.ssid.casefold()),
             parent=parent,
         )
+
     def _item_key(self, item: WifiNetworkItem) -> str:
         return str(item.index)
 
