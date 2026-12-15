@@ -1,4 +1,7 @@
-# Instalación del robot (guía para usuarios)
+﻿# Instalación del robot (guía para usuarios)
+
+**Idiomas:** [English](robot-installation.md) · Español · [Italiano](robot-installation.it.md)
+
 
 Esta guía se ha probado únicamente con el **Xiaomi Mi Robot Vacuum-Mop P (CRL-200S)** en firmware V7, firmware V8 y con el downgrade de V7/V8 a V6 de DustBuilder. No se debe asumir compatibilidad con otros modelos. La imagen recomendada para la instalación es **Viomi V6 de DustBuilder**, incluida la imagen V6 que convierte firmware V7/V8 a V6. La app MOCO-ui contiene los binarios Sangam compilados; no hace falta Rust ni Internet durante la instalación de componentes.
 
@@ -84,3 +87,6 @@ La pestaña **Wi-Fi** de Instalación permite consultar, agregar y borrar redes 
 En la pestaña **Instalación**, desinstala Sangam Health, Sangam discovery y SangamIO individualmente según lo que quieras retirar. Al desinstalar SangamIO se restaura `AuxCtrl` desde `AuxCtrl.bak` si existe. La copia `.bak` se conserva. La activación/desactivación de `robotManager` se controla desde su propia fila. Aun si retiras los componentes Sangam, deja `robotManager` habilitado para el funcionamiento base del robot.
 
 Para recuperar el firmware original o reparar un arranque fallido, usa el procedimiento de recuperación del fabricante con una imagen válida para CRL-200S; no flashees una imagen V6 de DustBuilder como si fuera el firmware de fábrica.
+
+
+

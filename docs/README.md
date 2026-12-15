@@ -1,14 +1,17 @@
-# Documentación
+﻿# Documentation
 
-## Guías de usuario
+## User guides
 
-- [Uso de MOCO-ui](guia-moco-ui-usuario.md): instalación de la aplicación, descubrimiento, administración y control de robots.
-- [Instalación del robot](instalacion-robot-usuario.md): firmware V6 de DustBuilder, modo FEL, PhoenixSuit e instalación offline con MOCO-ui.
+- [MOCO-ui user guide](moco-ui-user-guide.md) · [ES](moco-ui-user-guide.es.md) · [IT](moco-ui-user-guide.it.md)
+- [Robot installation](robot-installation.md) · [ES](robot-installation.es.md) · [IT](robot-installation.it.md)
 
-## Guías avanzadas y de desarrollo
+## Advanced and developer guides
 
-- [Instalación y compilación manual](instalacion-manual-avanzada.md): compilación de los binarios Rust, carga manual y reversión de componentes.
-- [Compilar Rust para ARMv7 musl](compilar-rust-armv7.md): configuración del toolchain de compilación.
-- [Autoarranque de SangamIO](sangamio-autoarranque.md): notas sobre el servicio de inicio.
+- [Manual installation and builds](advanced-installation.md) · [ES](advanced-installation.es.md) · [IT](advanced-installation.it.md)
+- [Compile Rust for ARMv7 musl](rust-armv7-build.md) · [ES](rust-armv7-build.es.md) · [IT](rust-armv7-build.it.md)
+- [SangamIO startup](sangamio-startup.md) · [ES](sangamio-startup.es.md) · [IT](sangamio-startup.it.md)
+- [Project TODO](TODO.md)
 
-Las pruebas descritas en las guías se realizaron únicamente con el Xiaomi Mi Robot Vacuum-Mop P (CRL-200S), en V7, V8 y downgrade a V6 de DustBuilder. No se debe asumir compatibilidad con otros modelos. Antes de flashear, confirma el modelo exacto y utiliza exclusivamente el firmware preparado para él.
+Project and component READMEs contain their own language links. Generated Markdown under build output and virtual environments is not part of the documentation source.
+
+

@@ -1,6 +1,9 @@
-# Instalación y compilación manual (usuarios avanzados)
+﻿# Instalación y compilación manual (usuarios avanzados)
 
-Esta guía cubre la preparación de firmware/root, la compilación local de los bundles ARMv7 musl y la instalación manual cuando MOCO-ui no puede completar el proceso. Está dirigida a personas que conocen Linux, ADB/USB, redes, Rust y recuperación FEL. Para el proceso normal, usa [la guía de usuario](instalacion-robot-usuario.md).
+**Idiomas:** [English](advanced-installation.md) · Español · [Italiano](advanced-installation.it.md)
+
+
+Esta guía cubre la preparación de firmware/root, la compilación local de los bundles ARMv7 musl y la instalación manual cuando MOCO-ui no puede completar el proceso. Está dirigida a personas que conocen Linux, ADB/USB, redes, Rust y recuperación FEL. Para el proceso normal, usa [la guía de usuario](robot-installation.es.md).
 
 ## Referencias de investigación y desarrollo
 
@@ -19,14 +22,14 @@ Las pruebas de instalación descritas aquí se realizaron únicamente en el Xiao
 ## Firmware, FEL y acceso root
 
 1. Genera en [DustBuilder para Viomi V7/V8](https://dustbuilder.dontvacuum.me/_viomi_v7.html) una imagen de conversión a Viomi V6 para CRL-200S. Guarda la imagen y el ZIP de claves generado.
-2. Usa PhoenixSuit y el driver FEL de Allwinner para Windows, desde el paquete de soporte o los enlaces indicados en la [guía de usuario](instalacion-robot-usuario.md).
+2. Usa PhoenixSuit y el driver FEL de Allwinner para Windows, desde el paquete de soporte o los enlaces indicados en la [guía de usuario](robot-installation.es.md).
 3. Entra en FEL manteniendo el botón de servicio mientras conectas el USB y durante unos segundos después. La variante de pulsaciones repetidas solo se usa si ese lote la requiere.
 4. Flashea la imagen V6 completa con PhoenixSuit y espera el primer arranque. No uses una imagen de otra plataforma.
 5. Si el firmware V6 ya incluye un shell ADB root, MOCO-ui puede comprobarlo sin alterar el arranque. Para forzar root usa la opción correspondiente de la app: copia `/bin/adb_shell`, retira `/etc/rc.d/S90robotManager` y espera a que vuelva a responder ADB con UID 0. Esto deja `robotManager` deshabilitado durante el mantenimiento. **Al terminar, vuelve a habilitarlo** desde la fila `robotManager` de MOCO-ui o ejecuta `/etc/init.d/robotManager enable`; confirma que el servicio queda habilitado antes de devolver el robot a uso normal. No dejes el robot con `robotManager` deshabilitado.
 
 ## Compilar los binarios Rust
 
-Requisitos: Rust/Cargo, target `armv7-unknown-linux-musleabihf`, `cargo-zigbuild`, Zig/Python para el linker musl usado por el proyecto y `protoc` para generar las fuentes protobuf. Consulta [compilar-rust-armv7.md](compilar-rust-armv7.md) para el toolchain exacto.
+Requisitos: Rust/Cargo, target `armv7-unknown-linux-musleabihf`, `cargo-zigbuild`, Zig/Python para el linker musl usado por el proyecto y `protoc` para generar las fuentes protobuf. Consulta [rust-armv7-build.md](rust-armv7-build.md) para el toolchain exacto.
 
 ```sh
 rustup target add armv7-unknown-linux-musleabihf
@@ -122,3 +125,7 @@ ssh root@ROBOT 'if [ -f /usr/sbin/AuxCtrl.bak ]; then cp -p /usr/sbin/AuxCtrl.ba
 La copia `AuxCtrl.bak` se conserva deliberadamente. Para reinstalar, vuelve a seguir el apartado SangamIO; se retirará AuxCtrl activo sin sobrescribir una copia existente.
 
 Al terminar cualquier instalación o desinstalación, verifica que `robotManager` esté habilitado. Si se forzó root y se quitó su entrada de arranque, restáurala con MOCO-ui o con `/etc/init.d/robotManager enable`. Mantener este servicio habilitado es necesario para las funciones base del robot.
+
+
+
+

@@ -1,4 +1,7 @@
-# Poner SangamIO en el arranque – Viomi V8 (Tina Linux / OpenWrt)
+﻿# Poner SangamIO en el arranque – Viomi V8 (Tina Linux / OpenWrt)
+
+**Idiomas:** [English](sangamio-startup.md) · Español · [Italiano](sangamio-startup.it.md)
+
 
 Guía para ejecutar `/usr/sbin/sangamio` automáticamente al iniciar el robot, usando **procd** (igual que `adbd` y otros servicios del sistema).
 
@@ -160,3 +163,6 @@ rm /etc/init.d/sangamio
 
 - Repositorio: https://github.com/kaiaai/VacuumTiger (carpeta `sangamio`)
 - Ejecución según el README: `RUST_LOG=info /usr/sbin/sangamio`
+
+
+

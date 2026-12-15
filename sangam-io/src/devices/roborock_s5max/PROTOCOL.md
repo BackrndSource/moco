@@ -1,4 +1,4 @@
-# Roborock S5 Max hardware protocol
+﻿# Roborock S5 Max hardware protocol
 
 This document describes the protocol used by the native SangamIO driver for the Roborock S5 Max.
 The reference applies to firmware `4.1.2_1668` and the tested MCU image.
@@ -562,3 +562,4 @@ The driver keeps unknown records and raw fields available. It does not assign na
 - `sangam-io/docs/roborock-s5max-reverse-engineering.md` gives the detailed research record.
 - `sangam-io/src/devices/crl200s/COMMANDS.md` gives the CRL-200S command reference.
 - `sangam-io/src/devices/crl200s/SENSORSTATUS.md` gives the CRL-200S status reference.
+

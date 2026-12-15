@@ -1,4 +1,4 @@
-# Sangam Health
+﻿# Sangam Health
 
 `sangam-health` runs on the robot and polls the local `wpa_supplicant` control
 sockets every 200 ms. If no interface reports `wpa_state=COMPLETED`, it sends
@@ -17,3 +17,4 @@ command framing and Protobuf schema as the TCP API.
 Build the ARMv7 musl executable with the repository's reusable Rust workflow,
 selecting `sangam-health`. The Moco UI release bundle includes this executable
 and verifies it with the Sangam bundle SHA-256 manifest.
+

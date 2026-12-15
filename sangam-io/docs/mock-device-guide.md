@@ -1,4 +1,4 @@
-# Mock Device User Guide
+﻿# Mock Device User Guide
 
 This guide explains how to use SangamIO's mock device driver for simulation-based development and testing.
 
@@ -297,3 +297,4 @@ client = SangamClient(host="192.168.68.101", port=5555)
 4. **Deploy to robot** - same client code works
 5. **Record real data** using bag files
 6. **Replay and compare** mock vs real performance
+

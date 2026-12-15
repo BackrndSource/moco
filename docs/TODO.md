@@ -1,4 +1,4 @@
-
+﻿
 
 # Instalar linux 
 
@@ -157,3 +157,4 @@ network={
   ...
 }
 ```
+

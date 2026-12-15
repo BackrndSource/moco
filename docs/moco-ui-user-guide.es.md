@@ -1,6 +1,9 @@
-# Guía de MOCO-ui para usuarios
+﻿# Guía de MOCO-ui para usuarios
 
-Esta guía explica cómo instalar y usar MOCO-ui para descubrir robots, conectarlos, ver su estado y manejarlos. Para instalar Sangam en el robot, consulta antes [Instalación del robot](instalacion-robot-usuario.md).
+**Idiomas:** [English](moco-ui-user-guide.md) · Español · [Italiano](moco-ui-user-guide.it.md)
+
+
+Esta guía explica cómo instalar y usar MOCO-ui para descubrir robots, conectarlos, ver su estado y manejarlos. Para instalar Sangam en el robot, consulta antes [Instalación del robot](robot-installation.md).
 
 ## 1. Preparar MOCO-ui
 
@@ -61,6 +64,9 @@ Antes de cambiar la red, confirma que conoces la contraseña y que el robot podr
 
 ## 8. Instalación, actualizaciones y ayuda
 
-La pestaña **Instalación** sirve para comprobar compatibilidad y administrar por separado los componentes Sangam disponibles en el bundle. Para pasos de conexión USB, root, instalación y reversión, sigue [la guía de instalación del robot](instalacion-robot-usuario.md). Si forzaste el acceso root, vuelve a habilitar `robotManager` desde su fila antes de terminar: es necesario para las funciones base del robot y no debe quedar deshabilitado. Para generar los binarios o instalarlos manualmente, consulta [la guía avanzada](instalacion-manual-avanzada.md).
+La pestaña **Instalación** sirve para comprobar compatibilidad y administrar por separado los componentes Sangam disponibles en el bundle. Para pasos de conexión USB, root, instalación y reversión, sigue [la guía de instalación del robot](robot-installation.md). Si forzaste el acceso root, vuelve a habilitar `robotManager` desde su fila antes de terminar: es necesario para las funciones base del robot y no debe quedar deshabilitado. Para generar los binarios o instalarlos manualmente, consulta [la guía avanzada](advanced-installation.md).
 
 Si algo falla, conserva el mensaje del registro de MOCO-ui y anota la IP del robot, el sistema operativo y la acción que estabas realizando. No repitas una operación de firmware o root con archivos destinados a otro modelo.
+
+
+

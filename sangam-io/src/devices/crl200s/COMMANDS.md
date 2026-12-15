@@ -1,4 +1,4 @@
-# CRL-200S GD32 Command Reference
+﻿# CRL-200S GD32 Command Reference
 
 > **Device-specific documentation for the CRL-200S robotic vacuum platform.**
 > This document describes the serial protocol between SangamIO and the GD32F103 motor controller MCU.
@@ -187,3 +187,4 @@ RobotCommand {
 - [SENSORSTATUS.md](SENSORSTATUS.md) - Status packet byte layout (96 bytes)
 - [`gd32/reader.rs`](gd32/reader.rs) - Status packet parsing implementation
 - [`delta2d/protocol.rs`](delta2d/protocol.rs) - Lidar protocol (separate from GD32)
+

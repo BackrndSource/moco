@@ -1,4 +1,4 @@
-# SangamIO
+﻿# SangamIO
 
 Hardware abstraction daemon for robotic vacuum platforms, providing real-time sensor streaming via UDP and command control via TCP or a local Unix socket.
 
@@ -657,3 +657,4 @@ ssh root@vacuum "top -p $(pgrep sangamio)"
 ## License
 
 See the root [LICENSE](../LICENSE) file.
+

@@ -1,4 +1,7 @@
-# Compilar Rust para ARMv7 (musl) con Zig
+﻿# Compilar Rust para ARMv7 (musl) con Zig
+
+**Idiomas:** [English](rust-armv7-build.md) · Español · [Italiano](rust-armv7-build.it.md)
+
 
 Guía rápida para compilar `sangam-io` (u otro proyecto Rust) hacia
 `armv7-unknown-linux-musleabihf` usando solo comandos de terminal.
@@ -190,3 +193,6 @@ export PROTOC=/ruta/a/protoc              # Linux / macOS
 `.cargo/config.toml` y conserva `-C target-cpu=cortex-a7`. El target CPU aplica
 las características de Cortex-A7 y evita habilitar NEON con un flag que Rust
 está retirando.
+
+
+

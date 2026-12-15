@@ -1,4 +1,4 @@
-# CRL-200S GD32 Sensor Status Packet (0x15)
+﻿# CRL-200S GD32 Sensor Status Packet (0x15)
 
 > **Device-specific documentation for the CRL-200S robotic vacuum platform.**
 > This document describes the 96-byte sensor status packet sent by the GD32 motor controller.
@@ -316,3 +316,4 @@ These may contain additional sensor data, error codes, or internal state. Furthe
 - **2024-12-07:** Added coordinate frame transform documentation for IMU data (ROS REP-103 conversion)
 - **2024-11-30:** Fixed encoder and button sizes to match actual reader.rs implementation (u16, not u64/u32)
 - **2024-11-30:** Initial documentation based on reverse-engineered constants and MITM captures
+

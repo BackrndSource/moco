@@ -1,30 +1,29 @@
-# Moco
+﻿# Moco
 
-Moco reúne una interfaz de escritorio para operar robots y el servicio que se ejecuta en el robot. Son componentes separados:
+Moco is a desktop application and a set of services for operating supported robot vacuums.
 
-- [moco-ui](moco-ui/README.md) es la aplicación de escritorio para descubrir robots, ver su estado y controlarlos.
-- [sangam-io](sangam-io/README.md) es el daemon Rust que se ejecuta en el robot y ofrece telemetría y comandos a través de la red.
-- [sangam-discovery](sangam-discovery/README.md) es un servicio Rust independiente que responde a descubrimiento UDP broadcast con la MAC y el tiempo activo del proceso.
-- [sangam-health](sangam-health/README.md) vigila la asociación Wi-Fi y solicita a SangamIO la parada de emergencia mientras no haya conexión.
+- [MOCO-ui](moco-ui/README.md) discovers robots, displays their status, and provides controls.
+- [SangamIO](sangam-io/README.md) runs on the robot and provides network commands and telemetry.
+- [Sangam Discovery](sangam-discovery/README.md) answers UDP broadcast discovery requests.
+- [Sangam Health](sangam-health/README.md) monitors Wi-Fi association and requests an emergency stop through SangamIO while disconnected.
 
-Moco UI envía comandos por TCP y recibe telemetría por UDP. Ambos componentes deben poder comunicarse por la red local. El puerto predeterminado es 5555 y puede configurarse desde la aplicación.
+MOCO-ui sends commands over TCP and receives telemetry over UDP. The computer and robot must be able to communicate on the local network. The default port is 5555 and can be changed in the application.
 
-## Puesta en marcha
+## Getting started
 
-1. Instala y ejecuta sangam-io en el robot; consulta su README para compilarlo y configurarlo.
-2. Ejecuta Moco UI en un ordenador conectado a la misma red.
-3. Busca el robot en las pestañas de descubrimiento, añádelo a Robots y asígnale los controladores que quieras usar.
+1. Install and start SangamIO on the robot; see its README for developer build and configuration instructions.
+2. Run MOCO-ui on a computer connected to the same network.
+3. Discover the robot, add it to **Robots**, and assign the desired controllers.
 
-La lista de robots y sus controladores asignados se guardan para la siguiente ejecución. Al iniciar, Moco UI vuelve a intentar la conexión con los robots administrados.
+The robot list and controller assignments are saved locally. On startup, MOCO-ui reconnects to managed robots.
 
-Consulta la [guía de instalación y uso de Moco UI](moco-ui/README.md) para los detalles de ejecución, control, configuración y empaquetado.
+User-facing installation and operation instructions are in the [documentation index](docs/README.md). The component READMEs focus on each project's technical details.
 
-Para instrucciones orientadas a usuarios, consulta el [índice de guías de robots y MOCO-ui](docs/README.md), con procedimientos de instalación por USB, uso de la aplicación y compilación o instalación manual avanzada.
+## Safety
 
-## Seguridad
+Moco sends commands that can move physical hardware. Test in a controlled area, keep the robot's physical emergency stop accessible, and supervise it during operation. The application's emergency-stop command does not replace physical safety measures.
 
-Moco envía comandos que pueden mover hardware físico. Prueba en un espacio controlado, mantén accesible la parada de emergencia física del dispositivo y supervisa el robot durante su uso. La parada de emergencia de la interfaz no sustituye las medidas físicas de seguridad.
+## License
 
-## Licencia
+This project is licensed under Apache License 2.0. See [LICENSE](LICENSE).
 
-Este proyecto está publicado bajo Apache License 2.0. Consulta [LICENSE](LICENSE).
