@@ -189,6 +189,19 @@ QLabel[visualRole="cardTitle"] {
     font-size: $font_card_title;
     font-weight: bold;
 }
+QLineEdit[visualRole="managedRobotName"] {
+    color: $text;
+    background: transparent;
+    border: none;
+    padding: 0;
+    font-size: $font_card_title;
+    font-weight: bold;
+}
+QLabel[visualRole="managedRobotIp"] {
+    color: $text_muted;
+    font-size: $font_small;
+    font-weight: normal;
+}
 QLabel[visualRole="cardSubtitle"] {
     color: $text_muted;
     font-size: $font_small;

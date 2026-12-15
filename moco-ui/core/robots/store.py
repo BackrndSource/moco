@@ -31,7 +31,7 @@ class RobotStore:
     def path(self) -> Path:
         return self._file.path
 
-    def load(self) -> dict[str, tuple[str, ...]]:
+    def load(self) -> dict[str, dict]:
         try:
             data = self._file.load()
         except FileNotFoundError:
@@ -58,14 +58,20 @@ class RobotStore:
             self.save(fresh)
             return fresh
 
-    def save(self, assignments: dict[str, object]):
+    def save(self, robots_data: dict[str, object]):
         robots = {}
-        for ip, controller_ids in assignments.items():
+        for ip, robot_data in robots_data.items():
             normalized_ip = self._normalize_ip(ip)
+            if isinstance(robot_data, dict):
+                controller_ids = robot_data.get("controllers", ())
+                name = robot_data.get("name", "")
+            else:
+                controller_ids = robot_data
+                name = ""
             if isinstance(controller_ids, str):
                 controller_ids = (controller_ids,)
             ids = self._normalize_controller_ids(controller_ids)
-            robots[normalized_ip] = {"controllers": list(ids)}
+            robots[normalized_ip] = {"name": str(name), "controllers": list(ids)}
         self._file.save(
             {"schema_version": self.SCHEMA_VERSION, "robots": robots}
         )
@@ -90,9 +96,13 @@ class RobotStore:
                 raise ValueError(
                     f"robot entry for {normalized_ip} is missing controllers"
                 )
-            result[normalized_ip] = cls._normalize_controller_ids(
-                entry["controllers"]
-            )
+            name = entry.get("name", "")
+            if not isinstance(name, str):
+                raise ValueError(f"robot name for {normalized_ip} must be a string")
+            result[normalized_ip] = {
+                "name": name.strip(),
+                "controllers": cls._normalize_controller_ids(entry["controllers"]),
+            }
         return result
 
     @staticmethod

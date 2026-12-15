@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -75,10 +76,19 @@ class ManagedRobotCard(QFrame):
 
         header = QHBoxLayout()
         header.setSpacing(SPACE_CARD)
-        address = QLabel(robot.ip)
-        address.setProperty("visualRole", "cardTitle")
-        header.addWidget(address)
-        self.ip_label = address
+        identity = QVBoxLayout()
+        identity.setContentsMargins(*ZERO_MARGINS)
+        identity.setSpacing(0)
+        self.name_input = QLineEdit(robot.name)
+        self.name_input.setObjectName("managedRobotName")
+        self.name_input.setProperty("visualRole", "managedRobotName")
+        self.name_input.setToolTip("Nombre visible del robot; se guarda al confirmar.")
+        self.name_input.editingFinished.connect(self._save_robot_name)
+        identity.addWidget(self.name_input)
+        self.ip_label = QLabel(robot.ip)
+        self.ip_label.setProperty("visualRole", "managedRobotIp")
+        identity.addWidget(self.ip_label)
+        header.addLayout(identity)
 
         self.connection_label = QLabel()
         self.connection_label.setProperty("visualRole", "robotConnection")
@@ -134,10 +144,22 @@ class ManagedRobotCard(QFrame):
         layout.addLayout(controls_row)
 
         robot_manager.robot_state_changed.connect(self._on_robot_state_changed)
+        robot_manager.robot_name_changed.connect(self._on_robot_name_changed)
         robot_manager.controller_assignments_changed.connect(
             self._on_controller_assignments_changed
         )
         self.update_state(robot_manager.get_state(robot.ip))
+
+    def _save_robot_name(self):
+        if not self.robot_manager.set_name(self.robot.ip, self.name_input.text()):
+            robot = self.robot_manager.get(self.robot.ip)
+            self.name_input.setText(robot.name if robot is not None else self.robot.name)
+
+    def _on_robot_name_changed(self, ip: str, name: str):
+        if ip != self.robot.ip:
+            return
+        self.robot = Robot(ip, name)
+        self.name_input.setText(name)
 
     @property
     def assigned_controller_ids(self) -> frozenset[str]:
@@ -214,24 +236,14 @@ class ManagedRobotCard(QFrame):
         self.controller_grid_widget.setVisible(bool(available))
 
     def _confirm_remove_robot(self, _checked: bool = False):
-        first_confirmation = QMessageBox.question(
-            self,
-            "Quitar robot",
-            f"¿Quitar el robot {self.robot.ip} del manager?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if first_confirmation != QMessageBox.Yes:
-            return
-
-        second_confirmation = QMessageBox.question(
+        confirmation = QMessageBox.question(
             self,
             "Confirmar desconexión",
-            f"Se cerrará la conexión con {self.robot.ip}. ¿Continuar?",
+            f"Se cerrará la conexión con {self.robot.ip} y se quitará del manager. ¿Continuar?",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
-        if second_confirmation == QMessageBox.Yes:
+        if confirmation == QMessageBox.Yes:
             self.robot_manager.remove(self.robot.ip)
 
     def set_controller_actions(self, controller_id: str, actions):

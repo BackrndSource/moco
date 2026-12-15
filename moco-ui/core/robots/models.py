@@ -8,6 +8,7 @@ class Robot:
     """Stable identity for a robot; runtime data is managed separately."""
 
     ip: str
+    name: str = ""
 
 
 @dataclass(frozen=True)

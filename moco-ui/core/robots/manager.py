@@ -16,7 +16,7 @@ from .store import RobotStore
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONTROLLER_IDS = ("system:keyboard",)
+DEFAULT_CONTROLLER_IDS: tuple[str, ...] = ()
 
 
 @dataclass
@@ -36,6 +36,7 @@ class RobotManager(QObject):
 
     robots_changed = pyqtSignal(object)
     robot_removed = pyqtSignal(str)
+    robot_name_changed = pyqtSignal(str, str)
     robot_state_changed = pyqtSignal(str, object)
     robot_sensors_received = pyqtSignal(str, object)
     controller_assignments_changed = pyqtSignal(str, object)
@@ -74,8 +75,11 @@ class RobotManager(QObject):
         except OSError:
             logger.exception("Could not load managed robot configuration")
             saved_assignments = {}
-        for ip, controller_ids in saved_assignments.items():
-            self._add(Robot(ip), controller_ids, persist=False)
+        for ip, robot_data in saved_assignments.items():
+            name = robot_data["name"] or self._default_robot_name()
+            self._add(
+                Robot(ip, name), robot_data["controllers"], persist=False
+            )
 
     def start(self):
         """Start the shared UDP receiver and all sessions after UI setup."""
@@ -124,6 +128,27 @@ class RobotManager(QObject):
         """Add a robot and immediately start its independent SangamIO session."""
         return self._add(robot, DEFAULT_CONTROLLER_IDS, persist=True)
 
+    def set_name(self, ip: str, name: str) -> bool:
+        """Rename one managed robot and persist the updated display identity."""
+        runtime = self._runtime.get(ip)
+        robot = self._robots.get(ip)
+        if runtime is None or robot is None:
+            return False
+        name = name.strip()
+        if not name or name == robot.name:
+            return False
+        self._robots[ip] = Robot(ip, name)
+        self._persist()
+        self.robot_name_changed.emit(ip, name)
+        return True
+
+    def _default_robot_name(self) -> str:
+        existing_names = {robot.name for robot in self._robots.values()}
+        index = 1
+        while f"Robot #{index}" in existing_names:
+            index += 1
+        return f"Robot #{index}"
+
     def _add(self, robot: Robot, controller_ids, persist: bool) -> Robot:
         if not isinstance(robot, Robot):
             raise TypeError("RobotManager.add expects a Robot instance")
@@ -136,7 +161,8 @@ class RobotManager(QObject):
         if current is not None:
             return current
 
-        robot = Robot(ip)
+        name = robot.name.strip() or self._default_robot_name()
+        robot = Robot(ip, name)
         state = RobotRuntimeState()
         command_stop_interval = (
             self.settings_manager.get("command_stop_repeat_interval_ms")
@@ -262,7 +288,10 @@ class RobotManager(QObject):
 
     def _persist(self):
         assignments = {
-            ip: tuple(sorted(runtime.controller_ids))
+            ip: {
+                "name": self._robots[ip].name,
+                "controllers": tuple(sorted(runtime.controller_ids)),
+            }
             for ip, runtime in self._runtime.items()
         }
         try:
