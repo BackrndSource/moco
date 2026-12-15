@@ -38,7 +38,6 @@ class RobotInstallTab(BaseTab):
         self._adb_server_state = {"running": False, "adb_available": False}
         self._active_action = None
         self._active_component = ""
-        self._component_action_changed = False
         self._pending_hash_retry = None
         self._blocked_by_adb_server = False
         self._usb_connection_seen = False
@@ -513,10 +512,6 @@ class RobotInstallTab(BaseTab):
                 set_status_state(self.status_label, "success")
             self._refresh_actions()
         elif action in {"install_component", "uninstall_component"}:
-            self._component_action_changed = result.get("changed", True)
-            if not self._component_action_changed:
-                self._component_state = result.get("component_status", {})
-                self._render_component_state()
             message = result.get("action_result", "")
             self._log_action(message)
             self.status_label.setText(message)
@@ -572,7 +567,6 @@ class RobotInstallTab(BaseTab):
 
     def _worker_finished(self):
         completed_action = self._active_action
-        self._component_action_changed = False
         if self._worker is not None:
             self._worker.deleteLater()
             self._worker = None
