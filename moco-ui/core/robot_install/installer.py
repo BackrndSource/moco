@@ -17,6 +17,15 @@ from typing import Callable
 from .adb_client import AdbShellClient
 from .bundle_manifest import BUNDLE_ID, BundleManifestError, load_manifest
 from .compatibility import CompatibilityReport, inspect_robot
+from .constants import (
+    RemoteEntryKind,
+    RobotInstallComponent as Component,
+)
+from .errors import (
+    BundleHashMismatchError,
+    BundleHashMissingError,
+    InstallerError,
+)
 from .root_access import RootAccessManager
 from .wifi_config import parse_networks, serialize_networks, validate_network
 
@@ -32,10 +41,6 @@ _SANGAMIO_INIT = "/etc/init.d/sangamio"
 _DISCOVERY_INIT = "/etc/init.d/sangam-discovery"
 _HEALTH_INIT = "/etc/init.d/sangam-health"
 _WIFI_CONFIG = "/etc/wifi/wpa_supplicant.conf"
-
-
-class InstallerError(RuntimeError):
-    """An install precondition, transaction, or rollback failed."""
 
 
 def _application_data_directory() -> Path:
@@ -137,31 +142,35 @@ class RobotInstaller:
         auxctrl_backup = self._remote_entry(_AUXCTRL + ".bak")
         adb_shell = self._remote_entry("/bin/adb_shell")
         return {
-            "sangam-discovery": {
-                "installed": discovery["kind"] == "file"
-                or discovery_init["kind"] == "file",
-                "complete": discovery["kind"] == "file"
-                and discovery_init["kind"] == "file",
+            Component.SANGAM_DISCOVERY: {
+                "installed": discovery["kind"] == RemoteEntryKind.FILE
+                or discovery_init["kind"] == RemoteEntryKind.FILE,
+                "complete": discovery["kind"] == RemoteEntryKind.FILE
+                and discovery_init["kind"] == RemoteEntryKind.FILE,
                 "enabled": self._service_enabled("sangam-discovery"),
             },
-            "sangam-io": {
-                "installed": sangam_io["kind"] == "file"
-                or sangam_io_init["kind"] == "file",
-                "complete": sangam_io["kind"] == "file"
-                and sangam_io_init["kind"] == "file",
+            Component.SANGAM_IO: {
+                "installed": sangam_io["kind"] == RemoteEntryKind.FILE
+                or sangam_io_init["kind"] == RemoteEntryKind.FILE,
+                "complete": sangam_io["kind"] == RemoteEntryKind.FILE
+                and sangam_io_init["kind"] == RemoteEntryKind.FILE,
                 "enabled": self._service_enabled("sangamio"),
             },
-            "sangam-health": {
-                "installed": health["kind"] == "file" or health_init["kind"] == "file",
-                "complete": health["kind"] == "file" and health_init["kind"] == "file",
+            Component.SANGAM_HEALTH: {
+                "installed": health["kind"] == RemoteEntryKind.FILE
+                or health_init["kind"] == RemoteEntryKind.FILE,
+                "complete": health["kind"] == RemoteEntryKind.FILE
+                and health_init["kind"] == RemoteEntryKind.FILE,
                 "enabled": self._service_enabled("sangam-health"),
             },
             "AuxCtrl": {
-                "present": auxctrl["kind"] in {"file", "symlink"},
-                "backup": auxctrl_backup["kind"] in {"file", "symlink"},
+                "present": auxctrl["kind"]
+                in {RemoteEntryKind.FILE, RemoteEntryKind.SYMLINK},
+                "backup": auxctrl_backup["kind"]
+                in {RemoteEntryKind.FILE, RemoteEntryKind.SYMLINK},
             },
-            "robotManager": {
-                "shell_helper": adb_shell["kind"] == "file",
+            Component.ROBOT_MANAGER: {
+                "shell_helper": adb_shell["kind"] == RemoteEntryKind.FILE,
                 "enabled": self._service_enabled("robotManager"),
             },
         }
@@ -226,21 +235,16 @@ class RobotInstaller:
         self, component: str, allow_incompatible: bool = False,
         allow_hash_mismatch: bool = False,
     ) -> str:
-        if component not in {"sangam-discovery", "sangam-io", "sangam-health"}:
+        if component not in Component.INSTALLABLE:
             raise InstallerError(f"Componente de instalación desconocido: {component}")
         report = self.inspect()
         self._validate_component_report(report, allow_incompatible)
         bundle = self._verified_bundle(component, allow_hash_mismatch)
-        if component == "sangam-discovery":
+        if component == Component.SANGAM_DISCOVERY:
             self._install_discovery(bundle)
-        elif component == "sangam-io":
-            manages_auxctrl = report.model_id in {
-                "viomi.vacuum.v6",
-                "viomi.vacuum.v7",
-                "dustbuilder.v6-downgrade",
-            }
-            self._install_sangam_io(bundle, manages_auxctrl=manages_auxctrl)
-        elif component == "sangam-health":
+        elif component == Component.SANGAM_IO:
+            self._install_sangam_io(bundle)
+        elif component == Component.SANGAM_HEALTH:
             self._install_health(bundle)
         else:
             raise InstallerError(f"Componente de instalación desconocido: {component}")
@@ -251,21 +255,16 @@ class RobotInstaller:
     ) -> str:
         report = self.inspect()
         self._validate_component_report(report, allow_incompatible)
-        if component == "sangam-discovery":
+        if component == Component.SANGAM_DISCOVERY:
             self.client.run("/etc/init.d/sangam-discovery stop", check=False)
             self.client.run("/etc/init.d/sangam-discovery disable", check=False)
             self.client.run(f"rm -f {self._q(_DISCOVERY)} {self._q(_DISCOVERY_INIT)}")
-        elif component == "sangam-io":
+        elif component == Component.SANGAM_IO:
             self.client.run("/etc/init.d/sangamio stop", check=False)
             self.client.run("/etc/init.d/sangamio disable", check=False)
             self._remove_sangam_io_files()
-            if report.model_id in {
-                "viomi.vacuum.v6",
-                "viomi.vacuum.v7",
-                "dustbuilder.v6-downgrade",
-            }:
-                self._restore_auxctrl_from_backup()
-        elif component == "sangam-health":
+            self._restore_auxctrl_from_backup()
+        elif component == Component.SANGAM_HEALTH:
             self.client.run("/etc/init.d/sangam-health stop", check=False)
             self.client.run("/etc/init.d/sangam-health disable", check=False)
             self.client.run(f"rm -f {self._q(_HEALTH)} {self._q(_HEALTH_INIT)}")
@@ -322,47 +321,57 @@ class RobotInstaller:
             "/etc/init.d/sangam-discovery enable && /etc/init.d/sangam-discovery start"
         )
 
-    def _install_sangam_io(
-        self, bundle: dict[str, Path], *, manages_auxctrl: bool
-    ) -> None:
+    def _install_sangam_io(self, bundle: dict[str, Path]) -> None:
+        # SangamIO must not compete with AuxCtrl for the controller port.
+        # Keep an existing backup intact; create it only when it is missing.
+        self._remove_auxctrl_for_sangam_io()
+
         binary = self._remote_entry(_SANGAMIO)
         init_script = self._remote_entry(_SANGAMIO_INIT)
         if (
-            binary["kind"] == "file"
-            and init_script["kind"] == "file"
+            binary["kind"] == RemoteEntryKind.FILE
+            and init_script["kind"] == RemoteEntryKind.FILE
             and self._service_enabled("sangamio")
         ):
             self.progress("SangamIO ya está instalado y habilitado.")
             return
-        aux_entry = (
-            self._remote_entry(_AUXCTRL)
-            if manages_auxctrl
-            else {"kind": "absent"}
-        )
-        aux_backup = (
-            self._remote_entry(_AUXCTRL + ".bak")
-            if manages_auxctrl
-            else {"kind": "absent"}
-        )
-        if (
-            aux_entry["kind"] in {"file", "symlink"}
-            and aux_backup["kind"] != "absent"
-        ):
-            raise InstallerError(
-                "AuxCtrl y AuxCtrl.bak existen a la vez; se conserva el backup y se cancela para no sobrescribirlo."
-            )
+
         self.client.run("/etc/init.d/sangamio stop", check=False)
         self.client.run("mkdir -p /usr/sbin /etc/init.d /etc")
         self.client.push(bundle["sangam-io"], _SANGAMIO, mode=0o755)
         self._push_init_script(bundle["sangamio.init"], _SANGAMIO_INIT)
         self.client.push(bundle["sangamio.toml"], _SANGAMIO_CONFIG)
-        if aux_entry["kind"] in {"file", "symlink"}:
-            self.client.run("killall -9 AuxCtrl 2>/dev/null || true", check=False)
-            self.client.run(f"mv {_AUXCTRL} {_AUXCTRL}.bak")
         self.client.run(
             f"chmod 0755 {_SANGAMIO} {_SANGAMIO_INIT} && chmod 0644 {_SANGAMIO_CONFIG} && "
             "/etc/init.d/sangamio enable && /etc/init.d/sangamio start"
         )
+
+    def _remove_auxctrl_for_sangam_io(self) -> None:
+        """Keep AuxCtrl absent while preserving or creating its adjacent backup."""
+        backup = self._remote_entry(_AUXCTRL + ".bak")
+        if backup["kind"] != RemoteEntryKind.ABSENT:
+            self.progress(
+                "AuxCtrl.bak ya existía; se conservará sin sobrescribirlo."
+            )
+
+        aux_entry = self._remote_entry(_AUXCTRL)
+        if aux_entry["kind"] == RemoteEntryKind.ABSENT:
+            return
+
+        self.client.run("killall -9 AuxCtrl 2>/dev/null || true", check=False)
+        aux_backup = self._remote_entry(_AUXCTRL + ".bak")
+        if aux_backup["kind"] != RemoteEntryKind.ABSENT:
+            self.client.run(f"rm -f {self._q(_AUXCTRL)}")
+            success_message = (
+                "AuxCtrl eliminado; se mantiene AuxCtrl.bak para restaurarlo."
+            )
+        else:
+            self.client.run(f"mv {self._q(_AUXCTRL)} {self._q(_AUXCTRL + '.bak')}")
+            success_message = "AuxCtrl guardado como AuxCtrl.bak."
+
+        if self._remote_entry(_AUXCTRL)["kind"] != RemoteEntryKind.ABSENT:
+            raise InstallerError("No se pudo retirar /usr/sbin/AuxCtrl.")
+        self.progress(success_message)
 
     def _install_health(self, bundle: dict[str, Path]) -> None:
         binary = self._remote_entry(_HEALTH)
@@ -396,16 +405,19 @@ class RobotInstaller:
 
     def _restore_auxctrl_from_backup(self) -> None:
         """Restore AuxCtrl by copying its adjacent backup and retain that backup."""
-        original = self._remote_entry(_AUXCTRL)
         backup = self._remote_entry(_AUXCTRL + ".bak")
-        if original["kind"] != "absent" or backup["kind"] == "absent":
+        if backup["kind"] == RemoteEntryKind.ABSENT:
             return
-        if backup["kind"] == "file":
+
+        self.client.run("killall -9 AuxCtrl 2>/dev/null || true", check=False)
+        if backup["kind"] == RemoteEntryKind.FILE:
             self.client.run(
+                f"rm -f {self._q(_AUXCTRL)} && "
                 f"cp -p {self._q(_AUXCTRL + '.bak')} {self._q(_AUXCTRL)}"
             )
-        elif backup["kind"] == "symlink":
+        elif backup["kind"] == RemoteEntryKind.SYMLINK:
             self.client.run(
+                f"rm -f {self._q(_AUXCTRL)} && "
                 f"ln -s {self._q(backup['target'])} {self._q(_AUXCTRL)}"
             )
 
@@ -453,36 +465,35 @@ class RobotInstaller:
         except BundleManifestError as error:
             raise InstallerError(str(error)) from error
         binary_name = {
-            "sangam-io": "sangam-io",
-            "sangam-discovery": "sangam-discovery",
-            "sangam-health": "sangam-health",
+            Component.SANGAM_IO: Component.SANGAM_IO,
+            Component.SANGAM_DISCOVERY: Component.SANGAM_DISCOVERY,
+            Component.SANGAM_HEALTH: Component.SANGAM_HEALTH,
         }.get(component)
         result = {}
         if binary_name:
-            expected_digest = manifest.get(binary_name)
-            if not isinstance(expected_digest, str):
-                raise InstallerError(
-                    f"El manifiesto SHA-256 del bundle no declara {binary_name}. "
-                    "Regenera el manifiesto local del bundle."
-                )
             path = self.resource_root / "bundles" / BUNDLE_ID / binary_name
             if not path.is_file():
                 raise InstallerError(f"Falta el binario offline {binary_name}: {path}")
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if digest.casefold() != expected_digest.casefold():
+            expected_digest = manifest.get(binary_name)
+            if not isinstance(expected_digest, str):
                 if not allow_hash_mismatch:
-                    raise InstallerError(
-                        f"SHA256_MISMATCH: El SHA-256 de {binary_name} no coincide con el manifiesto."
-                    )
+                    raise BundleHashMissingError(binary_name)
+            else:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                if (
+                    digest.casefold() != expected_digest.casefold()
+                    and not allow_hash_mismatch
+                ):
+                    raise BundleHashMismatchError(binary_name)
             result[binary_name] = path
-        if component == "sangam-io":
+        if component == Component.SANGAM_IO:
             result["sangamio.toml"] = _repository_template("sangamio.toml")
             result["sangamio.init"] = _repository_template("sangamio.init")
-        elif component == "sangam-discovery":
+        elif component == Component.SANGAM_DISCOVERY:
             result["sangam-discovery.init"] = _repository_template(
                 "sangam-discovery.init"
             )
-        elif component == "sangam-health":
+        elif component == Component.SANGAM_HEALTH:
             result["sangam-health.init"] = _repository_template(
                 "sangam-health.init"
             )
@@ -527,7 +538,9 @@ class RobotInstaller:
         target_match = re.search(r"^MOCO_TARGET=(.*)$", output, re.MULTILINE)
         mode_match = re.search(r"^MOCO_MODE=([0-7]+)$", output, re.MULTILINE)
         entry = {
-            "kind": kind_match.group(1) if kind_match else "absent",
+            "kind": kind_match.group(1)
+            if kind_match
+            else RemoteEntryKind.ABSENT,
             "target": target_match.group(1) if target_match else None,
         }
         if mode_match:

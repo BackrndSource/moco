@@ -6,9 +6,11 @@ import hashlib
 import json
 from pathlib import Path
 
+from .constants import RobotInstallComponent as Component
+
 
 BUNDLE_ID = "crl200s-armv7-musl"
-BINARY_NAMES = ("sangam-io", "sangam-discovery", "sangam-health")
+BINARY_NAMES = Component.INSTALLABLE
 
 
 class BundleManifestError(RuntimeError):

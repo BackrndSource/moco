@@ -6,6 +6,7 @@ from threading import Event
 from core.robot_install.installer import RobotInstaller
 from core.robot_install.adb_client import AdbShellClient
 from core.robot_install.adb_server import LocalAdbServer
+from core.robot_install.constants import RobotInstallAction as Action
 
 
 class UsbPresenceWorker(QThread):
@@ -21,7 +22,7 @@ class UsbPresenceWorker(QThread):
 class RobotInstallWorker(QThread):
     progress = pyqtSignal(str)
     result_ready = pyqtSignal(str, object)
-    failed = pyqtSignal(str)
+    failed = pyqtSignal(str, str, bool, object)
 
     def __init__(
         self,
@@ -56,33 +57,31 @@ class RobotInstallWorker(QThread):
             cancel_requested=self.cancel_event.is_set,
         )
         try:
-            robot_actions = {
-                "obtain_root", "status",
-                "robot_manager_enable", "robot_manager_disable", "remove_adb_shell",
-                "install_component", "uninstall_component",
-                "wifi_status", "wifi_add", "wifi_remove",
-            }
-            adb_state = LocalAdbServer.status() if self.action in robot_actions else None
+            adb_state = (
+                LocalAdbServer.status()
+                if self.action in Action.ROBOT_ACTIONS
+                else None
+            )
             if adb_state and adb_state["running"]:
                 result = {
                     "blocked_by_adb_server": True,
                     "adb_state": adb_state,
                 }
-            elif self.action == "obtain_root":
+            elif self.action == Action.OBTAIN_ROOT:
                 result = installer.obtain_root_access(force=self.force_root_access)
-            elif self.action == "status":
+            elif self.action == Action.STATUS:
                 result = {
                     "components": installer.installation_status(),
                     "report": installer.inspect(),
                     "wifi_networks": installer.wifi_networks(),
                 }
-            elif self.action == "robot_manager_enable":
+            elif self.action == Action.ROBOT_MANAGER_ENABLE:
                 result = installer.set_robot_manager_enabled(True)
-            elif self.action == "robot_manager_disable":
+            elif self.action == Action.ROBOT_MANAGER_DISABLE:
                 result = installer.set_robot_manager_enabled(False)
-            elif self.action == "remove_adb_shell":
+            elif self.action == Action.REMOVE_ADB_SHELL:
                 result = installer.remove_adb_shell()
-            elif self.action == "install_component":
+            elif self.action == Action.INSTALL_COMPONENT:
                 action_result = installer.install_component(
                     self.component,
                     allow_incompatible=self.allow_incompatible,
@@ -91,7 +90,7 @@ class RobotInstallWorker(QThread):
                 result = {
                     "action_result": action_result,
                 }
-            elif self.action == "uninstall_component":
+            elif self.action == Action.UNINSTALL_COMPONENT:
                 self.progress.emit(
                     f"Comprobando el estado de {self.component} antes de desinstalar"
                 )
@@ -106,24 +105,29 @@ class RobotInstallWorker(QThread):
                 result = {
                     "action_result": action_result,
                 }
-            elif self.action == "wifi_status":
+            elif self.action == Action.WIFI_STATUS:
                 result = installer.wifi_networks()
-            elif self.action == "wifi_add":
+            elif self.action == Action.WIFI_ADD:
                 result = installer.add_wifi_network(
                     self.wifi_network.get("ssid", ""),
                     self.wifi_network.get("password", ""),
                     self.wifi_network.get("priority", 0),
                 )
-            elif self.action == "wifi_remove":
+            elif self.action == Action.WIFI_REMOVE:
                 result = installer.remove_wifi_network(self.wifi_index)
-            elif self.action == "kill_adb_server":
+            elif self.action == Action.KILL_ADB_SERVER:
                 result = LocalAdbServer.stop()
-            elif self.action == "adb_server_status":
+            elif self.action == Action.ADB_SERVER_STATUS:
                 result = LocalAdbServer.status()
             else:
                 raise ValueError(f"Acción desconocida: {self.action}")
             self.result_ready.emit(self.action, result)
         except Exception as error:
-            self.failed.emit(str(error))
+            self.failed.emit(
+                self.action,
+                self.component,
+                self.allow_incompatible,
+                error,
+            )
         finally:
             installer.close()

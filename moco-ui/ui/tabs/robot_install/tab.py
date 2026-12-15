@@ -8,7 +8,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -19,6 +18,13 @@ from datetime import datetime
 
 from ui.tabs.base import BaseTab
 from ui.tabs.robot_install.worker import RobotInstallWorker, UsbPresenceWorker
+from ui.tabs.robot_install.dialogs import RobotInstallDialogs
+from core.robot_install.constants import (
+    RobotInstallAction as Action,
+    RobotInstallComponent as Component,
+    RobotModel,
+)
+from core.robot_install.errors import BundleHashError
 from ui.theme import set_button_variant, set_status_state
 from ui.theme.palette import PALETTE
 from ui.widgets.common.action_progress import ActionProgressBar
@@ -37,7 +43,6 @@ class RobotInstallTab(BaseTab):
         self._set_wifi_networks([])
         self._adb_server_state = {"running": False, "adb_available": False}
         self._active_action = None
-        self._active_component = ""
         self._pending_hash_retry = None
         self._blocked_by_adb_server = False
         self._usb_connection_seen = False
@@ -115,9 +120,9 @@ class RobotInstallTab(BaseTab):
         self.component_install_buttons = {}
         self.component_remove_buttons = {}
         for component, title in (
-            ("sangam-discovery", "Sangam discovery"),
-            ("sangam-io", "SangamIO"),
-            ("sangam-health", "Sangam Health"),
+            (Component.SANGAM_DISCOVERY, "Sangam discovery"),
+            (Component.SANGAM_IO, "SangamIO"),
+            (Component.SANGAM_HEALTH, "Sangam Health"),
         ):
             row_index = component_rows.rowCount()
             component_rows.addWidget(QLabel(title), row_index, 0)
@@ -140,7 +145,7 @@ class RobotInstallTab(BaseTab):
             component_rows.addWidget(uninstall_button, row_index, 3)
 
         manager_row = component_rows.rowCount()
-        component_rows.addWidget(QLabel("robotManager"), manager_row, 0)
+        component_rows.addWidget(QLabel(Component.ROBOT_MANAGER), manager_row, 0)
         self.robot_manager_status_label = QLabel("Sin comprobar")
         self.robot_manager_status_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         component_rows.addWidget(self.robot_manager_status_label, manager_row, 1)
@@ -218,7 +223,7 @@ class RobotInstallTab(BaseTab):
 
         self.status_label.setText("Esperando conexión con el robot.")
         self._refresh_actions()
-        self._start_worker("adb_server_status")
+        self._start_worker(Action.ADB_SERVER_STATUS)
         self._usb_poll_timer = QTimer(self)
         self._usb_poll_timer.setInterval(1200)
         self._usb_poll_timer.timeout.connect(self._poll_usb_connection)
@@ -230,7 +235,7 @@ class RobotInstallTab(BaseTab):
 
     def _inspect(self):
         self._start_worker(
-            "obtain_root",
+            Action.OBTAIN_ROOT,
             allow_incompatible=self.override_checkbox.isChecked(),
             force_root_access=self.force_root_checkbox.isChecked(),
         )
@@ -238,7 +243,7 @@ class RobotInstallTab(BaseTab):
     def _kill_adb_server(self):
         state = self._adb_server_state
         if state.get("running") and state.get("adb_available"):
-            self._start_worker("kill_adb_server")
+            self._start_worker(Action.KILL_ADB_SERVER)
 
     def _poll_usb_connection(self):
         if self.has_active_operation or (
@@ -292,17 +297,17 @@ class RobotInstallTab(BaseTab):
 
     def _robot_manager_action(self, enabled: bool):
         self._start_worker(
-            "robot_manager_enable" if enabled else "robot_manager_disable"
+            Action.ROBOT_MANAGER_ENABLE if enabled else Action.ROBOT_MANAGER_DISABLE
         )
 
     def _wifi_add(self):
         ssid = self.wifi_ssid_input.text().strip()
         password = self.wifi_password_input.text()
         if not ssid or not password:
-            QMessageBox.warning(self, "Red Wi-Fi", "Indica el ESSID y la contraseña.")
+            RobotInstallDialogs.warn_missing_wifi_credentials(self)
             return
         self._start_worker(
-            "wifi_add",
+            Action.WIFI_ADD,
             wifi_network={
                 "ssid": ssid,
                 "password": password,
@@ -313,15 +318,9 @@ class RobotInstallTab(BaseTab):
     def _wifi_remove(self, row: int):
         if row < 0 or row >= len(self._wifi_network_rows):
             return
-        answer = QMessageBox.question(
-            self,
-            "Eliminar red Wi-Fi",
-            f"¿Quieres eliminar la red {self._wifi_network_rows[row]['ssid']}?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
-            self._start_worker("wifi_remove", wifi_index=row)
+        ssid = self._wifi_network_rows[row]["ssid"]
+        if RobotInstallDialogs.confirm_wifi_removal(self, ssid):
+            self._start_worker(Action.WIFI_REMOVE, wifi_index=row)
 
     def _set_wifi_networks(self, networks):
         self._wifi_network_rows = list(networks)
@@ -334,30 +333,14 @@ class RobotInstallTab(BaseTab):
 
     def _component_action(self, component: str, install: bool):
         if self._report is None or not self._report.is_root:
-            QMessageBox.warning(
-                self,
-                "ADB root requerido",
-                "Comprueba el robot y prepara una sesión ADB root antes de modificar componentes.",
-            )
+            RobotInstallDialogs.warn_root_required(self)
             return
         if not self._compatibility_accepted():
-            QMessageBox.warning(
-                self,
-                "Aceptar bloqueos de compatibilidad",
-                "Revisa la evidencia y marca la casilla de aceptación para continuar.",
-            )
+            RobotInstallDialogs.warn_compatibility_acceptance_required(self)
             return
-        verb = "instalar" if install else "desinstalar"
-        answer = QMessageBox.question(
-            self,
-            f"{verb.capitalize()} {component}",
-            f"¿Quieres {verb} {component} en el robot?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer == QMessageBox.Yes:
+        if RobotInstallDialogs.confirm_component_action(self, component, install):
             self._start_worker(
-                "install_component" if install else "uninstall_component",
+                Action.INSTALL_COMPONENT if install else Action.UNINSTALL_COMPONENT,
                 allow_incompatible=self.override_checkbox.isChecked(),
                 component=component,
             )
@@ -375,9 +358,8 @@ class RobotInstallTab(BaseTab):
         if self.has_active_operation:
             return
         self._active_action = action
-        self._active_component = component
         self._active_force_root_access = force_root_access
-        if action != "adb_server_status":
+        if action != Action.ADB_SERVER_STATUS:
             self._set_busy(True)
         worker = RobotInstallWorker(
             action,
@@ -441,7 +423,7 @@ class RobotInstallTab(BaseTab):
             )
             self._log_action(device_list)
             return
-        if action == "obtain_root":
+        if action == Action.OBTAIN_ROOT:
             self._blocked_by_adb_server = False
             self._usb_connection_seen = True
             same_compatibility = bool(
@@ -462,11 +444,11 @@ class RobotInstallTab(BaseTab):
                 self.status_label,
                 "success" if result.compatible and result.is_root else "warning",
             )
-        elif action in {"robot_manager_enable", "robot_manager_disable"}:
+        elif action in Action.ROBOT_MANAGER_ACTIONS:
             self._log_action(result)
             self.status_label.setText(result)
             set_status_state(self.status_label, "success")
-        elif action == "status":
+        elif action == Action.STATUS:
             self._usb_connection_seen = True
             self._component_state = result["components"]
             self._render_component_state()
@@ -475,7 +457,7 @@ class RobotInstallTab(BaseTab):
             self._set_wifi_networks(result.get("wifi_networks", []))
             self.status_label.setText("Estado de los componentes actualizado.")
             set_status_state(self.status_label, "neutral")
-        elif action == "adb_server_status":
+        elif action == Action.ADB_SERVER_STATUS:
             self._adb_server_state = result
             devices = result.get("devices", [])
             self._blocked_by_adb_server = bool(result.get("running"))
@@ -512,41 +494,39 @@ class RobotInstallTab(BaseTab):
                 )
                 set_status_state(self.status_label, "success")
             self._refresh_actions()
-        elif action in {"install_component", "uninstall_component"}:
+        elif action in Action.COMPONENT_ACTIONS:
             message = result.get("action_result", "")
             self._log_action(message)
             self.status_label.setText(message)
             set_status_state(self.status_label, "success")
-        elif action in {"wifi_add", "wifi_remove", "wifi_status"}:
+        elif action in Action.WIFI_ACTIONS:
             self._set_wifi_networks(result)
             self.wifi_password_input.clear()
             message = {
-                "wifi_add": "Red Wi-Fi agregada.",
-                "wifi_remove": "Red Wi-Fi eliminada.",
-                "wifi_status": "Redes Wi-Fi actualizadas.",
+                Action.WIFI_ADD: "Red Wi-Fi agregada.",
+                Action.WIFI_REMOVE: "Red Wi-Fi eliminada.",
+                Action.WIFI_STATUS: "Redes Wi-Fi actualizadas.",
             }[action]
             self._log_action(message)
             self.status_label.setText(message)
             set_status_state(self.status_label, "success")
-        elif action == "kill_adb_server":
+        elif action == Action.KILL_ADB_SERVER:
             self._log_action(result)
             self.status_label.setText(result)
             set_status_state(self.status_label, "warning")
 
-    def _handle_error(self, message: str):
+    def _handle_error(
+        self,
+        action: str,
+        component: str,
+        allow_incompatible: bool,
+        error: Exception,
+    ):
         if (
-            message.startswith("SHA256_MISMATCH:")
-            and self._active_action == "install_component"
+            isinstance(error, BundleHashError)
+            and action == Action.INSTALL_COMPONENT
         ):
-            answer = QMessageBox.warning(
-                self,
-                "SHA-256 no coincidente",
-                message.partition(": ")[2] + "\n\n¿Quieres instalar de todos modos?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer == QMessageBox.Yes:
-                component = self._active_component
+            if RobotInstallDialogs.confirm_unverified_bundle(self, error):
                 if not component:
                     self._log_action(
                         "No se pudo reintentar: falta identificar el componente."
@@ -554,17 +534,22 @@ class RobotInstallTab(BaseTab):
                     return
                 self._pending_hash_retry = (
                     component,
-                    self.override_checkbox.isChecked(),
+                    allow_incompatible,
                 )
+                # The modal dialog can outlive the worker and its automatic
+                # status refresh. Schedule the retry as soon as the current
+                # worker chain is idle; its completion will also consume it.
+                QTimer.singleShot(0, self._start_pending_hash_retry)
                 return
-            self._log_action("Instalación cancelada por SHA-256 no coincidente.")
-            self.status_label.setText("Instalación cancelada: SHA-256 no coincidente.")
+            self._log_action("Instalación cancelada al no verificar el SHA-256.")
+            self.status_label.setText("Instalación cancelada: SHA-256 sin verificar.")
             set_status_state(self.status_label, "warning")
             return
+        message = str(error)
         self._log_action(f"Error: {message}")
         self.status_label.setText("La operación no se completó; revisa el detalle.")
         set_status_state(self.status_label, "error")
-        QMessageBox.critical(self, "Error de instalación", message)
+        RobotInstallDialogs.show_operation_error(self, message)
 
     def _worker_finished(self):
         completed_action = self._active_action
@@ -575,48 +560,55 @@ class RobotInstallTab(BaseTab):
         self._active_action = None
         self._active_force_root_access = False
         self._refresh_actions()
-        if self._pending_hash_retry is not None:
-            component, allow_incompatible = self._pending_hash_retry
-            self._pending_hash_retry = None
-            self._start_worker(
-                "install_component",
-                allow_incompatible=allow_incompatible,
-                allow_hash_mismatch=True,
-                component=component,
-            )
+        if self._start_pending_hash_retry():
             return
-        if completed_action in {"install_component", "uninstall_component"}:
+        if completed_action in Action.COMPONENT_ACTIONS:
             # Always re-read both component and robot state, including after a
             # no-op or a failed operation, so the UI never keeps stale results.
-            self._start_worker("status")
+            self._start_worker(Action.STATUS)
         elif (
-            completed_action in {"robot_manager_enable", "robot_manager_disable"}
+            completed_action in Action.ROBOT_MANAGER_ACTIONS
             or (
-                completed_action == "obtain_root"
+                completed_action == Action.OBTAIN_ROOT
                 and self._report
                 and self._report.is_root
             )
         ) and not self._blocked_by_adb_server:
-            self._start_worker("status")
-        elif completed_action == "kill_adb_server":
-            self._start_worker("adb_server_status")
+            self._start_worker(Action.STATUS)
+        elif completed_action == Action.KILL_ADB_SERVER:
+            self._start_worker(Action.ADB_SERVER_STATUS)
+
+    def _start_pending_hash_retry(self) -> bool:
+        # Wait for the finished signal to release the worker reference. The
+        # thread may have stopped before its queued finished callback runs.
+        if self._pending_hash_retry is None or self._worker is not None:
+            return False
+        component, allow_incompatible = self._pending_hash_retry
+        self._pending_hash_retry = None
+        self._start_worker(
+            Action.INSTALL_COMPONENT,
+            allow_incompatible=allow_incompatible,
+            allow_hash_mismatch=True,
+            component=component,
+        )
+        return True
 
     def _set_busy(self, busy: bool):
         action_names = {
-            "obtain_root": "Obteniendo acceso ADB root",
-            "status": "Actualizando estado de componentes",
-            "install_component": "Instalando componente",
-            "uninstall_component": "Desinstalando componente",
-            "wifi_add": "Agregando red Wi-Fi",
-            "wifi_remove": "Eliminando red Wi-Fi",
-            "wifi_status": "Consultando redes Wi-Fi",
-            "robot_manager_enable": "Activando robotManager",
-            "robot_manager_disable": "Desactivando robotManager",
-            "kill_adb_server": "Deteniendo servidor ADB",
-            "adb_server_status": "Consultando servidor ADB",
+            Action.OBTAIN_ROOT: "Obteniendo acceso ADB root",
+            Action.STATUS: "Actualizando estado de componentes",
+            Action.INSTALL_COMPONENT: "Instalando componente",
+            Action.UNINSTALL_COMPONENT: "Desinstalando componente",
+            Action.WIFI_ADD: "Agregando red Wi-Fi",
+            Action.WIFI_REMOVE: "Eliminando red Wi-Fi",
+            Action.WIFI_STATUS: "Consultando redes Wi-Fi",
+            Action.ROBOT_MANAGER_ENABLE: "Activando robotManager",
+            Action.ROBOT_MANAGER_DISABLE: "Desactivando robotManager",
+            Action.KILL_ADB_SERVER: "Deteniendo servidor ADB",
+            Action.ADB_SERVER_STATUS: "Consultando servidor ADB",
         }
         action_name = action_names.get(self._active_action, "Procesando")
-        quiet_action = self._active_action == "adb_server_status"
+        quiet_action = self._active_action == Action.ADB_SERVER_STATUS
         self.action_progress.set_busy(
             busy and not quiet_action,
             action_name if busy and not quiet_action else "",
@@ -634,7 +626,9 @@ class RobotInstallTab(BaseTab):
         self.override_checkbox.setEnabled(
             not busy and not self._adb_server_state.get("running", False)
         )
-        self.cancel_button.setEnabled(busy and self._active_action == "obtain_root")
+        self.cancel_button.setEnabled(
+            busy and self._active_action == Action.OBTAIN_ROOT
+        )
         self._refresh_actions()
 
     def _cancel_worker(self):
@@ -656,7 +650,11 @@ class RobotInstallTab(BaseTab):
         self.robot_info_values["firmware"].setText(report.firmware)
         self.robot_info_values["architecture"].setText(report.architecture)
         self.robot_info_values["root"].setText(present(report.is_root))
-        if report.model_id == "viomi.vacuum.v8":
+        if (
+            report.model_id == RobotModel.VIOMI_V8
+            and not report.auxctrl_present
+            and not report.auxctrl_backup_present
+        ):
             auxctrl_status = "No procede"
         else:
             auxctrl_status = (
@@ -687,6 +685,7 @@ class RobotInstallTab(BaseTab):
         no_adb_devices = not self._blocked_by_adb_server
         for component, button in self.component_install_buttons.items():
             state = self._component_state.get(component, {})
+            button.setToolTip("")
             button.setEnabled(
                 not busy
                 and no_adb_devices
@@ -711,14 +710,18 @@ class RobotInstallTab(BaseTab):
             and no_adb_devices
             and compatible
             and is_root
-            and not self._component_state.get("robotManager", {}).get("enabled", False)
+            and not self._component_state.get(Component.ROBOT_MANAGER, {}).get(
+                "enabled", False
+            )
         )
         self.robot_manager_disable_button.setEnabled(
             not busy
             and no_adb_devices
             and compatible
             and is_root
-            and self._component_state.get("robotManager", {}).get("enabled", False)
+            and self._component_state.get(Component.ROBOT_MANAGER, {}).get(
+                "enabled", False
+            )
         )
         wifi_enabled = not busy and no_adb_devices and compatible and is_root
         self.wifi_ssid_input.setEnabled(wifi_enabled)
@@ -741,7 +744,7 @@ class RobotInstallTab(BaseTab):
                     else "Instalado, falta habilitar" if installed else "No instalado"
                 )
             )
-        manager = self._component_state.get("robotManager", {})
+        manager = self._component_state.get(Component.ROBOT_MANAGER, {})
         self.robot_manager_status_label.setText(
             "Habilitado" if manager.get("enabled") else "Deshabilitado"
         )

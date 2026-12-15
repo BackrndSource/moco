@@ -6,6 +6,7 @@ import re
 from dataclasses import asdict, dataclass
 
 from .adb_client import AdbShellClient
+from .constants import RobotModel
 
 
 MODEL_PROBE = r"""
@@ -31,9 +32,9 @@ done
 """.strip()
 
 _KNOWN_MODELS = (
-    ("viomi.vacuum.v6", "Viomi V6"),
-    ("viomi.vacuum.v7", "Viomi V7"),
-    ("viomi.vacuum.v8", "Viomi V8"),
+    (RobotModel.VIOMI_V6, "Viomi V6"),
+    (RobotModel.VIOMI_V7, "Viomi V7"),
+    (RobotModel.VIOMI_V8, "Viomi V8"),
 )
 
 
@@ -94,11 +95,22 @@ def inspect_robot(client: AdbShellClient) -> CompatibilityReport:
         model_id = "dustbuilder.v6-downgrade"
         model_name = "V6 DustBuilder (downgrade V7/V8 a V6)"
         evidence.append("Imagen V6 DustBuilder reconocida por su firma TinaLinux 2.0.0")
-    gd32_present = "MOCO_DEVICE_PRESENT=/dev/ttyS3" in raw
-    lidar_present = "MOCO_DEVICE_PRESENT=/dev/ttyS1" in raw
-    auxctrl_present = "MOCO_PATH_PRESENT=/usr/sbin/AuxCtrl" in raw
-    auxctrl_backup_present = "MOCO_PATH_PRESENT=/usr/sbin/AuxCtrl.bak" in raw
-    robot_manager_present = "MOCO_PATH_PRESENT=/etc/init.d/robotManager" in raw
+    # Compare complete paths: substring checks confuse AuxCtrl.bak with AuxCtrl.
+    reported_devices = {
+        line.partition("=")[2]
+        for line in lines
+        if line.startswith("MOCO_DEVICE_PRESENT=")
+    }
+    reported_paths = {
+        line.partition("=")[2]
+        for line in lines
+        if line.startswith("MOCO_PATH_PRESENT=")
+    }
+    gd32_present = "/dev/ttyS3" in reported_devices
+    lidar_present = "/dev/ttyS1" in reported_devices
+    auxctrl_present = "/usr/sbin/AuxCtrl" in reported_paths
+    auxctrl_backup_present = "/usr/sbin/AuxCtrl.bak" in reported_paths
+    robot_manager_present = "/etc/init.d/robotManager" in reported_paths
 
     if architecture.casefold() in {"armv7l", "armv7", "armv8l"}:
         evidence.append(f"Arquitectura ARM compatible: {architecture}")
