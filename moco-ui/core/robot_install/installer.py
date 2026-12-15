@@ -456,23 +456,14 @@ class RobotInstaller:
         )
         self._backup_remote_once(_DISCOVERY)
         self._backup_remote_once(_DISCOVERY_INIT)
-        staging = f"/tmp/moco-discovery-{os.getpid()}"
-        self.client.run(f"mkdir -p {self._q(staging)}")
-        self.client.push(
-            bundle["sangam-discovery"], f"{staging}/sangam-discovery", mode=0o755
-        )
-        self.client.push(
-            bundle["sangam-discovery.init"],
-            f"{staging}/sangam-discovery.init",
-            mode=0o755,
-        )
+        self.client.run("/etc/init.d/sangam-discovery stop", check=False)
+        self.client.run("mkdir -p /usr/sbin /etc/init.d")
+        self.client.push(bundle["sangam-discovery"], _DISCOVERY, mode=0o755)
+        self._push_init_script(bundle["sangam-discovery.init"], _DISCOVERY_INIT)
         self.client.run(
-            f"mv {staging}/sangam-discovery {_DISCOVERY} && "
-            f"mv {staging}/sangam-discovery.init {_DISCOVERY_INIT} && "
             f"chmod 0755 {_DISCOVERY} {_DISCOVERY_INIT} && "
             "/etc/init.d/sangam-discovery enable && /etc/init.d/sangam-discovery start"
         )
-        self.client.run(f"rm -rf {self._q(staging)}", check=False)
 
     def _install_sangam_io(
         self, bundle: dict[str, Path], *, manages_auxctrl: bool
@@ -503,24 +494,18 @@ class RobotInstaller:
         )
         for remote_path in (_SANGAMIO, _SANGAMIO_INIT, _SANGAMIO_CONFIG):
             self._backup_remote_once(remote_path)
-        staging = f"/tmp/moco-sangamio-{os.getpid()}"
-        self.client.run(f"mkdir -p {self._q(staging)}")
-        self.client.push(bundle["sangam-io"], f"{staging}/sangamio", mode=0o755)
-        self.client.push(
-            bundle["sangamio.init"], f"{staging}/sangamio.init", mode=0o755
-        )
-        self.client.push(bundle["sangamio.toml"], f"{staging}/sangamio.toml")
+        self.client.run("/etc/init.d/sangamio stop", check=False)
+        self.client.run("mkdir -p /usr/sbin /etc/init.d /etc")
+        self.client.push(bundle["sangam-io"], _SANGAMIO, mode=0o755)
+        self._push_init_script(bundle["sangamio.init"], _SANGAMIO_INIT)
+        self.client.push(bundle["sangamio.toml"], _SANGAMIO_CONFIG)
         if aux_entry["kind"] in {"file", "symlink"}:
             self.client.run("killall -9 AuxCtrl 2>/dev/null || true", check=False)
             self.client.run(f"mv {_AUXCTRL} {_AUXCTRL}.bak")
         self.client.run(
-            f"mv {staging}/sangamio {_SANGAMIO} && "
-            f"mv {staging}/sangamio.init {_SANGAMIO_INIT} && "
-            f"mv {staging}/sangamio.toml {_SANGAMIO_CONFIG} && "
             f"chmod 0755 {_SANGAMIO} {_SANGAMIO_INIT} && chmod 0644 {_SANGAMIO_CONFIG} && "
             "/etc/init.d/sangamio enable && /etc/init.d/sangamio start"
         )
-        self.client.run(f"rm -rf {self._q(staging)}", check=False)
 
     def _backup_remote_once(self, remote_path: str) -> None:
         entry = self._remote_entry(remote_path)
@@ -706,6 +691,29 @@ class RobotInstaller:
             f"mkdir -p {self._q(parent)} && "
             f"mv {self._q(restore_path)} {self._q(remote_path)}"
         )
+
+    def _push_init_script(self, local_path: Path, remote_path: str) -> None:
+        """Normalize packaged text line endings before installing an init script."""
+        source = Path(local_path)
+        content = source.read_bytes()
+        normalized = content.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        if normalized.startswith(b"\xef\xbb\xbf"):
+            normalized = normalized[3:]
+        if normalized == content:
+            self.client.push(source, remote_path, mode=0o755)
+            return
+
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix="moco-init-", suffix=".init", delete=False
+            ) as normalized_file:
+                normalized_file.write(normalized)
+                temporary_path = Path(normalized_file.name)
+            self.client.push(temporary_path, remote_path, mode=0o755)
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     def _remote_entry(self, remote_path: str) -> dict:
         path = self._q(remote_path)

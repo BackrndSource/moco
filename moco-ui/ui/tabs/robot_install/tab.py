@@ -572,7 +572,6 @@ class RobotInstallTab(BaseTab):
 
     def _worker_finished(self):
         completed_action = self._active_action
-        component_action_changed = self._component_action_changed
         self._component_action_changed = False
         if self._worker is not None:
             self._worker.deleteLater()
@@ -591,12 +590,12 @@ class RobotInstallTab(BaseTab):
                 component=component,
             )
             return
-        if (
+        if completed_action in {"install_component", "uninstall_component"}:
+            # Always re-read both component and robot state, including after a
+            # no-op or a failed operation, so the UI never keeps stale results.
+            self._start_worker("status")
+        elif (
             completed_action in {"robot_manager_enable", "robot_manager_disable"}
-            or (
-                completed_action in {"install_component", "uninstall_component"}
-                and component_action_changed
-            )
             or (
                 completed_action == "obtain_root"
                 and self._report
