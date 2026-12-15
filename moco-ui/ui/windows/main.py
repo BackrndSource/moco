@@ -22,6 +22,7 @@ from ui.tabs.controller_settings.tab import ControllerSettingsTab
 from ui.tabs.discovery.tab import DiscoveryTab
 from ui.tabs.app_settings import AppSettingsTab
 from ui.tabs.robot_install import RobotInstallTab
+from ui.theme import apply_theme
 
 
 class MainWindow(QMainWindow):
@@ -32,6 +33,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Moco UI - Robot Motion Control")
         self.resize(1100, 800)
         self.settings_manager = AppSettingsManager(self)
+        self.settings_manager.setting_changed.connect(self._on_setting_changed)
+        self._apply_font_scale(self.settings_manager.get("application_font_scale"))
         self.robot_manager = RobotManager(
             parent=self,
             settings_manager=self.settings_manager,
@@ -99,6 +102,16 @@ class MainWindow(QMainWindow):
             )
         self._sync_joystick_input()
         self.robot_manager.start()
+
+    def _on_setting_changed(self, key: str, value):
+        if key == "application_font_scale":
+            self._apply_font_scale(value)
+
+    @staticmethod
+    def _apply_font_scale(scale: float):
+        application = QApplication.instance()
+        if application is not None:
+            apply_theme(application, font_scale=scale)
 
     def _connect_to_robot(self, robot_ip: str):
         if self.test_tab.connect_to_robot(robot_ip):

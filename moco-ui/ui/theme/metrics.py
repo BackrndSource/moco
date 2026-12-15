@@ -47,7 +47,7 @@ DISCOVERY_CARD_ICON_SIZE = (54, 54)
 CONTROLLER_CARD_IMAGE_SIZE = (66, 66)
 CONTROLLER_CARD_IMAGE_PIXMAP_SIZE = (62, 62)
 CONTROLLER_LIST_MIN_WIDTH = 300
-MANAGED_ROBOT_CARD_MIN_WIDTH = 360
+MANAGED_ROBOT_CARD_MIN_WIDTH = 410
 DISCOVERY_BADGE_HEIGHT = 16
 ROBOT_CONNECTION_LABEL_SIZE = (86, 18)
 ROBOT_REMOVE_BUTTON_SIZE = (25, 25)
@@ -75,6 +75,7 @@ QSS_METRICS = MappingProxyType(
         "font_icon": "20px",
         "font_overlay_value": "14px",
         "font_remove": "15px",
+        "font_icon_button": "14px",
         "radius_tiny": "3px",
         "radius_small": "4px",
         "radius_medium": "5px",

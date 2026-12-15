@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, fields
 
 
 def _setting(default, *, minimum, maximum, section, label, description,
-             step=None, decimals=None, suffix=""):
+             step=None, decimals=None, suffix="", editor="numeric"):
     return field(
         default=default,
         metadata={
@@ -20,12 +20,15 @@ def _setting(default, *, minimum, maximum, section, label, description,
             "step": step,
             "decimals": decimals,
             "suffix": suffix,
+            "editor": editor,
         },
     )
 
 
 @dataclass(frozen=True)
 class AppSettings:
+    application_font_scale: float = _setting(1.3, minimum=0.2, maximum=3.0, section="Visualización", label="Tamaño de fuente", description="Factor global para escalar las fuentes de la aplicación manteniendo la proporción entre tamaños.", step=0.1, decimals=2, suffix="×", editor="slider")
+    
     sangamio_port: int = _setting(5555, minimum=1, maximum=65535, section="Conexión", label="Puerto SangamIO", description="Puerto TCP y UDP usado por los robots. Se aplica al iniciar la aplicación.", step=1)
     tcp_connect_timeout: float = _setting(1.5, minimum=0.1, maximum=30.0, section="Conexión", label="Tiempo de conexión TCP", description="Máximo que espera al conectar con un robot.", step=0.1, decimals=2, suffix=" s")
     tcp_retry_interval: float = _setting(1.0, minimum=0.1, maximum=60.0, section="Conexión", label="Reintento de conexión", description="Espera entre intentos de conexión automática.", step=0.1, decimals=1, suffix=" s")

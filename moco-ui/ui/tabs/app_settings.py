@@ -10,6 +10,7 @@ from core.settings.model import DEFAULT_SETTINGS, SETTING_FIELDS
 from ui.tabs.base import BaseTab
 from ui.theme import set_button_variant, set_status_state
 from ui.theme.metrics import SPACE_MD, SPACE_SM, ZERO_MARGINS
+from ui.widgets.common.scale_slider import ScaleSlider
 
 
 class AppSettingsTab(BaseTab):
@@ -23,7 +24,7 @@ class AppSettingsTab(BaseTab):
         body.setSpacing(SPACE_MD)
         self.navigation = QListWidget()
         self.navigation.setObjectName("settingsNavigation")
-        self.navigation.setFixedWidth(190)
+        self.navigation.setFixedWidth(230)
         self.pages = QStackedWidget()
         sections = {}
         for key, definition in SETTING_FIELDS.items():
@@ -56,7 +57,13 @@ class AppSettingsTab(BaseTab):
                 default_text.setProperty("visualRole", "settingsMetadata")
                 default_text.setToolTip(description)
                 details_layout.addWidget(default_text)
-                if isinstance(default, bool):
+                if metadata.get("editor") == "slider":
+                    editor = ScaleSlider(settings_manager.get(key))
+                    editor.value_committed.connect(
+                        lambda value, setting_key=key:
+                            settings_manager.set(setting_key, value)
+                    )
+                elif isinstance(default, bool):
                     editor = QCheckBox()
                     editor.setChecked(settings_manager.get(key))
                     editor.toggled.connect(
@@ -73,10 +80,14 @@ class AppSettingsTab(BaseTab):
                     editor.setRange(metadata["minimum"], metadata["maximum"])
                     editor.setDecimals(metadata["decimals"] or 2)
                     editor.setSingleStep(metadata["step"] or 0.1)
-                if not isinstance(default, bool) and metadata["suffix"]:
+                if (
+                    not isinstance(default, bool)
+                    and metadata.get("editor") != "slider"
+                    and metadata["suffix"]
+                ):
                     editor.setSuffix(metadata["suffix"])
                 editor.setToolTip(description)
-                if not isinstance(default, bool):
+                if not isinstance(default, bool) and metadata.get("editor") != "slider":
                     editor.setValue(settings_manager.get(key))
                     editor.valueChanged.connect(
                         lambda value, setting_key=key:
@@ -113,6 +124,10 @@ class AppSettingsTab(BaseTab):
             editor.blockSignals(True)
             editor.setChecked(value)
             editor.blockSignals(False)
+            return
+        if isinstance(editor, ScaleSlider):
+            if editor.value() != value:
+                editor.setValue(value)
             return
         if editor.value() == value:
             return

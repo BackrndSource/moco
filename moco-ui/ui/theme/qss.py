@@ -7,6 +7,7 @@ from .palette import PALETTE
 _STYLESHEET_TEMPLATE = """
 QWidget {
     color: $text;
+    font-size: $font_regular;
 }
 QMainWindow, QDialog, QTabWidget, QScrollArea,
 QScrollArea > QWidget > QWidget {
@@ -139,7 +140,7 @@ QPushButton[variant="danger"][controllerActive="true"] {
     border-color: $border_danger_hover;
 }
 QPushButton[compact="true"] { padding: $padding_button_compact; }
-QPushButton[iconButton="true"] { padding: $padding_button_icon; font-size: $icon_button_size; }
+QPushButton[iconButton="true"] { padding: $padding_button_icon; font-size: $font_icon_button; }
 QPushButton:disabled {
     background-color: $surface_disabled;
     border-color: $border_disabled;
@@ -425,6 +426,14 @@ QScrollBar::handle:vertical {
 }
 QScrollBar::handle:vertical:hover { background-color: $scrollbar_hover; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background-color: $window; height: $scrollbar_width; }
+QScrollBar::handle:horizontal {
+    background-color: $border;
+    border-radius: $scrollbar_handle_radius;
+    min-width: $scrollbar_min_handle;
+}
+QScrollBar::handle:horizontal:hover { background-color: $scrollbar_hover; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
 QWidget#robotViewOverlay, QWidget#robotButtonOverlay {
     background-color: $surface_overlay;
@@ -461,7 +470,7 @@ QLabel[visualRole="batteryPercent"][density="compact"] { color: $text_strong; }
 QLabel[visualRole="batteryVoltage"] { color: $text_muted; font-size: $font_regular; }
 QLabel[visualRole="chargingIndicator"] { background: transparent; }
 QLabel[visualRole="chargingIndicator"][density="compact"] { font-size: $font_regular; }
-QLabel[visualRole="chargingIndicator"][density="regular"] { font-size: $icon_button_size; }
+QLabel[visualRole="chargingIndicator"][density="regular"] { font-size: $font_icon_button; }
 QLabel[visualRole="chargingIndicator"][charging="true"] { color: $battery_charging; }
 QLineEdit[captureActive="true"] { border: $capture_border solid $accent; padding: $padding_capture; }
 QLabel[visualRole="hint"] { color: $text_muted; font-size: $font_tiny; }
@@ -470,13 +479,21 @@ QLabel[visualRole="warning"] { color: $danger; font-size: $font_tiny; }
 """
 
 
-def _build_stylesheet() -> str:
+def build_stylesheet(font_scale: float = 1.0) -> str:
+    """Build the app stylesheet, scaling typography exactly once at its source."""
     stylesheet = _STYLESHEET_TEMPLATE
     tokens = dict(PALETTE)
-    tokens.update(QSS_METRICS)
+    for name, value in QSS_METRICS.items():
+        if name.startswith("font_"):
+            # Fractional point sizes preserve small scale increments that integer
+            # pixel sizes can quantize to the same rendered size.
+            points = float(value.removesuffix("px")) * 0.75 * font_scale
+            tokens[name] = f"{points:.3f}pt"
+        else:
+            tokens[name] = value
     for name, value in sorted(tokens.items(), key=lambda item: len(item[0]), reverse=True):
         stylesheet = stylesheet.replace(f"${name}", value)
     return stylesheet
 
 
-APP_STYLESHEET = _build_stylesheet()
+APP_STYLESHEET = build_stylesheet()
