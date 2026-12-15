@@ -2,6 +2,8 @@
 
 **Languages:** English · [Español](advanced-installation.es.md) · [Italiano](advanced-installation.it.md)
 
+Optional SSH maintenance is covered separately in the [Dropbear SSH access guide](optional-ssh-access.md) ([ES](optional-ssh-access.es.md) · [IT](optional-ssh-access.it.md)). SSH is not required by MOCO-ui.
+
 This guide covers firmware/root preparation, local ARMv7 musl builds, and manual deployment when MOCO-ui cannot complete installation. It assumes familiarity with Linux, ADB/USB, networking, Rust, and FEL recovery. For the standard process, see the [user installation guide](robot-installation.md).
 
 ## Research and development references

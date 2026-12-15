@@ -2,6 +2,8 @@
 
 **Lingue:** [English](advanced-installation.md) · [Español](advanced-installation.es.md) · Italiano
 
+L'accesso SSH opzionale è descritto nella [guida SSH con Dropbear](optional-ssh-access.it.md) ([EN](optional-ssh-access.md) · [ES](optional-ssh-access.es.md)). MOCO-ui non richiede SSH.
+
 Questa guida tratta firmware/root, compilazione locale ARMv7 musl e installazione manuale quando MOCO-ui non riesce. Presuppone conoscenze di Linux, ADB/USB, reti, Rust e FEL. Per la procedura standard, consulta la [guida utente](robot-installation.it.md).
 
 ## Riferimenti di ricerca e sviluppo
