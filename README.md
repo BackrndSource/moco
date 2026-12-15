@@ -19,6 +19,8 @@ La lista de robots y sus controladores asignados se guardan para la siguiente ej
 
 Consulta la [guía de instalación y uso de Moco UI](moco-ui/README.md) para los detalles de ejecución, control, configuración y empaquetado.
 
+Para instrucciones orientadas a usuarios, consulta el [índice de guías de robots y MOCO-ui](docs/README.md), con procedimientos de instalación por USB, uso de la aplicación y compilación o instalación manual avanzada.
+
 ## Seguridad
 
 Moco envía comandos que pueden mover hardware físico. Prueba en un espacio controlado, mantén accesible la parada de emergencia física del dispositivo y supervisa el robot durante su uso. La parada de emergencia de la interfaz no sustituye las medidas físicas de seguridad.

@@ -355,6 +355,16 @@ UDP uses unicast (not broadcast). Clients are registered automatically:
 3. UDP packets are sent to client on same port
 4. When TCP disconnects, UDP streaming stops
 
+When SangamIO detects that the TCP client disconnected, it sends a drive
+command with zero linear and angular velocity, followed by `drive Reset` for
+an emergency stop. This applies to orderly closes, TCP resets, and socket
+errors reported by keepalive. Linux TCP keepalive probes start after 1 second
+of idle time, with a 1-second interval and one missed probe; the receiver
+checks pending socket errors every 500 ms. A normal read timeout alone does
+not trigger a stop. The local Unix socket does not use or affect this TCP
+client registration. Graceful SangamIO shutdown uses the driver's ordered
+shutdown procedure instead.
+
 ### Python Client Example
 
 ```python
