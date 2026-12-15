@@ -4,9 +4,13 @@
 //!
 //! - **UDP Unicast (port 5556)**: Sensor streaming to registered clients (fire-and-forget)
 //! - **TCP (port 5555)**: Commands only (reliable, bidirectional)
+//! - **Unix stream (/var/run/sangamio-control.sock)**: Local commands using the same Protobuf framing
 //!
 //! When a TCP client connects for commands, their IP is automatically registered
 //! for UDP sensor streaming. This eliminates network flooding from broadcasts.
+
+#[cfg(unix)]
+mod local_control;
 
 use sangam_io::config::Config;
 use sangam_io::core::types::Command;
@@ -90,6 +94,27 @@ fn main() -> Result<()> {
         r.store(false, Ordering::Relaxed);
     })
     .map_err(|e| Error::Other(format!("Error setting Ctrl-C handler: {}", e)))?;
+
+    // Expose the regular command protocol locally without consuming the single
+    // TCP client slot used for network command and telemetry registration.
+    #[cfg(unix)]
+    let local_control_handle = {
+        let local_driver = Arc::clone(&driver);
+        let local_running = Arc::clone(&running);
+        let local_fail_flag = Arc::clone(&running);
+        let local_listener = local_control::bind()?;
+        thread::Builder::new()
+            .name("local-command-server".to_string())
+            .spawn(move || {
+                if let Err(error) =
+                    local_control::run(local_listener, local_driver, local_running)
+                {
+                    log::error!("Local command socket stopped: {error}");
+                    local_fail_flag.store(false, Ordering::Relaxed);
+                }
+            })
+            .map_err(|e| Error::Other(format!("Failed to start local control: {e}")))?
+    };
 
     log::debug!("Wire format: Protobuf");
 
@@ -243,6 +268,10 @@ fn main() -> Result<()> {
 
     // Shutdown
     log::info!("Shutting down...");
+    #[cfg(unix)]
+    local_control_handle
+        .join()
+        .map_err(|_| Error::Other("Local command socket thread panicked".to_string()))?;
     {
         let mut driver = driver
             .lock()

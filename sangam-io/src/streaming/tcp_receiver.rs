@@ -56,8 +56,7 @@
 use crate::core::driver::DeviceDriver;
 use crate::core::types::Command;
 use crate::error::{Error, Result};
-use crate::streaming::wire::Serializer;
-use std::io::Read;
+use crate::streaming::wire::{Serializer, read_framed_command};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -158,38 +157,7 @@ impl TcpReceiver {
     ///
     /// Uses a reusable internal buffer to avoid allocation per command.
     fn read_command(&mut self, stream: &mut TcpStream) -> Result<Option<Command>> {
-        // Read length prefix
-        let mut len_buf = [0u8; 4];
-        match stream.read_exact(&mut len_buf) {
-            Ok(_) => {
-                log::trace!("Read length prefix: {:?}", len_buf);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(None),
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Ok(None),
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                log::trace!("EOF on length read");
-                return Err(Error::Io(e));
-            }
-            Err(e) => {
-                log::trace!("Error reading length: {:?}", e.kind());
-                return Err(Error::Io(e));
-            }
-        }
-
-        let len = u32::from_be_bytes(len_buf) as usize;
-
-        // Sanity check on length
-        if len > 1024 * 1024 {
-            return Err(Error::Other(format!("Message too large: {} bytes", len)));
-        }
-
-        // Reuse buffer - resize only if needed (no allocation if capacity sufficient)
-        self.read_buffer.clear();
-        self.read_buffer.resize(len, 0);
-        stream.read_exact(&mut self.read_buffer)?;
-
-        // Deserialize command
-        self.serializer.deserialize_command(&self.read_buffer)
+        read_framed_command(stream, &self.serializer, &mut self.read_buffer)
     }
 
     /// Handle a command

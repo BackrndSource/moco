@@ -27,6 +27,7 @@
 use crate::core::types::{Command, SensorGroupData};
 use crate::error::{Error, Result};
 use prost::Message;
+use std::io::Read;
 
 // Include generated protobuf types
 pub mod proto {
@@ -68,6 +69,36 @@ impl Serializer {
             }
         }
     }
+}
+
+/// Read one length-prefixed command using the same framing on TCP and local
+/// Unix streams. A read timeout before a frame starts is reported as no message.
+pub fn read_framed_command<R: Read>(
+    stream: &mut R,
+    serializer: &Serializer,
+    read_buffer: &mut Vec<u8>,
+) -> Result<Option<Command>> {
+    let mut len_buf = [0u8; 4];
+    match stream.read_exact(&mut len_buf) {
+        Ok(()) => {}
+        Err(error)
+            if error.kind() == std::io::ErrorKind::WouldBlock
+                || error.kind() == std::io::ErrorKind::TimedOut =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(Error::Io(error)),
+    }
+
+    let len = u32::from_be_bytes(len_buf) as usize;
+    if len > 1024 * 1024 {
+        return Err(Error::Other(format!("Message too large: {len} bytes")));
+    }
+
+    read_buffer.clear();
+    read_buffer.resize(len, 0);
+    stream.read_exact(read_buffer)?;
+    serializer.deserialize_command(read_buffer)
 }
 
 /// Create a serializer

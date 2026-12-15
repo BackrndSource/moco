@@ -1,6 +1,6 @@
 # SangamIO
 
-Hardware abstraction daemon for robotic vacuum platforms, providing real-time sensor streaming via UDP and command control via TCP.
+Hardware abstraction daemon for robotic vacuum platforms, providing real-time sensor streaming via UDP and command control via TCP or a local Unix socket.
 
 Supported hardware:
 
@@ -9,7 +9,7 @@ Supported hardware:
 
 ## Overview
 
-SangamIO acts as a bridge between high-level clients (SLAM, visualization) and low-level hardware (GD32 motor controller, Delta-2D lidar). It runs as a standalone daemon on the robot, streaming sensor data at 110Hz via UDP and accepting commands over TCP.
+SangamIO acts as a bridge between high-level clients (SLAM, visualization) and low-level hardware (GD32 motor controller, Delta-2D lidar). It runs as a standalone daemon on the robot, streaming sensor data at 110Hz via UDP and accepting commands over TCP and `/var/run/sangamio-control.sock`.
 
 ```
 ┌─────────────────────────────────────────────────┐
@@ -309,7 +309,11 @@ SangamIO uses a hybrid UDP/TCP architecture for optimal performance:
 | Channel | Protocol | Purpose | Why |
 |---------|----------|---------|-----|
 | Sensor data | UDP unicast | Low-latency streaming | No head-of-line blocking |
-| Commands | TCP | Reliable control | Guaranteed delivery |
+| Commands | TCP or Unix stream | Control from network or robot-local processes | Ordered Protobuf messages |
+
+The local Unix socket accepts the same length-prefixed Protobuf command stream
+as TCP, without taking the single TCP client's slot. It is a general command
+gateway. SangamIO creates it with mode `0666` at `/var/run/sangamio-control.sock`.
 
 ### Message Format
 
@@ -332,7 +336,7 @@ See `proto/sangamio.proto` for the complete schema.
 | `sensors/lidar` | 5Hz | ~2KB | 360° point cloud (angle, distance, quality) |
 | `sensors/device_version` | Once | ~50B | Firmware version info |
 
-### Commands (TCP)
+### Commands (TCP or local Unix socket)
 
 | Command | Description |
 |---------|-------------|
