@@ -28,7 +28,7 @@ class SangamDiscoveryService(QObject):
         self,
         robot_manager: RobotManager | None,
         settings_manager,
-        broadcast_provider: Callable[[], str],
+        broadcast_provider: Callable[[], str | list[str]],
         parent=None,
     ):
         super().__init__(parent)
@@ -71,7 +71,10 @@ class SangamDiscoveryService(QObject):
             return False
 
         try:
-            broadcast = self.broadcast_provider()
+            broadcasts = self.broadcast_provider()
+            if isinstance(broadcasts, str):
+                broadcasts = [broadcasts]
+            broadcasts = list(dict.fromkeys(broadcasts))
             port = self._get_setting(
                 "sangam_discovery_port", DEFAULT_SETTINGS.sangam_discovery_port
             )
@@ -84,17 +87,17 @@ class SangamDiscoveryService(QObject):
             return False
 
         logger.debug(
-            "Starting Sangam scan: broadcast=%s port=%d timeout=%.2fs",
-            broadcast,
+            "Starting Sangam scan: broadcasts=%s port=%d timeout=%.2fs",
+            broadcasts,
             port,
             timeout,
         )
         worker = SangamDiscoveryWorker(
-            broadcast, port=port, timeout=timeout, parent=self
+            broadcasts, port=port, timeout=timeout, parent=self
         )
         self._worker = worker
         self.scanning_changed.emit(True)
-        self.scan_started.emit(broadcast, port, timeout)
+        self.scan_started.emit(", ".join(broadcasts), port, timeout)
         worker.scan_finished.connect(self._on_scan_completed)
         worker.scan_failed.connect(self._on_scan_failed)
         worker.finished.connect(lambda current=worker: self._on_worker_finished(current))

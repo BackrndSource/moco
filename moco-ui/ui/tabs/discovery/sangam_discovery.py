@@ -81,7 +81,7 @@ class SangamDiscoveryPage(QWidget):
         self.discovery_service = SangamDiscoveryService(
             robot_manager,
             settings_manager,
-            self._broadcast_address_for_scan,
+            self._broadcast_addresses_for_scan,
             parent=self,
         )
         self.discovery_service.scan_started.connect(self._on_scan_started)
@@ -99,10 +99,10 @@ class SangamDiscoveryPage(QWidget):
     def refresh_network(self) -> bool:
         return self.network_refresher() is not None
 
-    def _broadcast_address_for_scan(self) -> str:
-        """Refresh the shared network context before reading the selected address."""
+    def _broadcast_addresses_for_scan(self) -> list[str]:
+        """Refresh network state and scan the global and subnet broadcasts."""
         self.refresh_network()
-        return self.broadcast_controls.broadcast_address
+        return self.broadcast_controls.broadcast_addresses
 
     def initialize_auto_discovery(self):
         """Initialize the discovery service after its parent is assembled."""

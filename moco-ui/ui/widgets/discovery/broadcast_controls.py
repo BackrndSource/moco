@@ -56,6 +56,14 @@ class BroadcastControls(QWidget):
         address = self.broadcast_combo.currentData()
         return address or self.GLOBAL_BROADCAST
 
+    @property
+    def broadcast_addresses(self) -> list[str]:
+        """Return the selected address plus both global and subnet broadcasts."""
+        addresses = [self.broadcast_address, self.GLOBAL_BROADCAST]
+        if self.network is not None and self.network.prefixlen <= 30:
+            addresses.append(str(self.network.broadcast_address))
+        return list(dict.fromkeys(addresses))
+
     def set_network(self, local_ip=None, network=None):
         """Refresh subnet broadcast choices from the shared discovery context."""
         selected = self.broadcast_address

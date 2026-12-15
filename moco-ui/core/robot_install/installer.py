@@ -26,9 +26,11 @@ _AUXCTRL = "/usr/sbin/AuxCtrl"
 _ROBOT_MANAGER_INIT = "/etc/init.d/robotManager"
 _SANGAMIO = "/usr/sbin/sangamio"
 _DISCOVERY = "/usr/sbin/sangam-discovery"
+_HEALTH = "/usr/sbin/sangam-health"
 _SANGAMIO_CONFIG = "/etc/sangamio.toml"
 _SANGAMIO_INIT = "/etc/init.d/sangamio"
 _DISCOVERY_INIT = "/etc/init.d/sangam-discovery"
+_HEALTH_INIT = "/etc/init.d/sangam-health"
 _WIFI_CONFIG = "/etc/wifi/wpa_supplicant.conf"
 
 
@@ -72,6 +74,12 @@ def _repository_template(name: str) -> Path:
         "sangam-discovery.init": repository_root
         / "sangam-discovery"
         / "sangam-discovery.init",
+        "sangam-health.init": repository_root
+        / "moco-ui"
+        / "resources"
+        / "robot_install"
+        / "templates"
+        / "sangam-health.init",
         "adb_shell": repository_root
         / "moco-ui"
         / "resources"
@@ -123,6 +131,8 @@ class RobotInstaller:
         discovery_init = self._remote_entry(_DISCOVERY_INIT)
         sangam_io = self._remote_entry(_SANGAMIO)
         sangam_io_init = self._remote_entry(_SANGAMIO_INIT)
+        health = self._remote_entry(_HEALTH)
+        health_init = self._remote_entry(_HEALTH_INIT)
         auxctrl = self._remote_entry(_AUXCTRL)
         auxctrl_backup = self._remote_entry(_AUXCTRL + ".bak")
         adb_shell = self._remote_entry("/bin/adb_shell")
@@ -140,6 +150,11 @@ class RobotInstaller:
                 "complete": sangam_io["kind"] == "file"
                 and sangam_io_init["kind"] == "file",
                 "enabled": self._service_enabled("sangamio"),
+            },
+            "sangam-health": {
+                "installed": health["kind"] == "file" or health_init["kind"] == "file",
+                "complete": health["kind"] == "file" and health_init["kind"] == "file",
+                "enabled": self._service_enabled("sangam-health"),
             },
             "AuxCtrl": {
                 "present": auxctrl["kind"] in {"file", "symlink"},
@@ -211,7 +226,7 @@ class RobotInstaller:
         self, component: str, allow_incompatible: bool = False,
         allow_hash_mismatch: bool = False,
     ) -> str:
-        if component not in {"sangam-discovery", "sangam-io"}:
+        if component not in {"sangam-discovery", "sangam-io", "sangam-health"}:
             raise InstallerError(f"Componente de instalación desconocido: {component}")
         report = self.inspect()
         self._validate_component_report(report, allow_incompatible)
@@ -225,6 +240,8 @@ class RobotInstaller:
                 "dustbuilder.v6-downgrade",
             }
             self._install_sangam_io(bundle, manages_auxctrl=manages_auxctrl)
+        elif component == "sangam-health":
+            self._install_health(bundle)
         else:
             raise InstallerError(f"Componente de instalación desconocido: {component}")
         return f"{component} instalado y comprobado."
@@ -248,6 +265,10 @@ class RobotInstaller:
                 "dustbuilder.v6-downgrade",
             }:
                 self._restore_auxctrl_from_backup()
+        elif component == "sangam-health":
+            self.client.run("/etc/init.d/sangam-health stop", check=False)
+            self.client.run("/etc/init.d/sangam-health disable", check=False)
+            self.client.run(f"rm -f {self._q(_HEALTH)} {self._q(_HEALTH_INIT)}")
         else:
             raise InstallerError(
                 f"Componente de desinstalación desconocido: {component}"
@@ -343,6 +364,25 @@ class RobotInstaller:
             "/etc/init.d/sangamio enable && /etc/init.d/sangamio start"
         )
 
+    def _install_health(self, bundle: dict[str, Path]) -> None:
+        binary = self._remote_entry(_HEALTH)
+        init_script = self._remote_entry(_HEALTH_INIT)
+        if (
+            binary["kind"] == "file"
+            and init_script["kind"] == "file"
+            and self._service_enabled("sangam-health")
+        ):
+            self.progress("Sangam Health ya está instalado y habilitado.")
+            return
+        self.client.run("/etc/init.d/sangam-health stop", check=False)
+        self.client.run("mkdir -p /usr/sbin /etc/init.d")
+        self.client.push(bundle["sangam-health"], _HEALTH, mode=0o755)
+        self._push_init_script(bundle["sangam-health.init"], _HEALTH_INIT)
+        self.client.run(
+            f"chmod 0755 {_HEALTH} {_HEALTH_INIT} && "
+            "/etc/init.d/sangam-health enable && /etc/init.d/sangam-health start"
+        )
+
     def _remove_sangam_io_files(self) -> None:
         """Restore only pre-existing .bak files; never create or consume them."""
         for path in (_SANGAMIO, _SANGAMIO_INIT, _SANGAMIO_CONFIG):
@@ -415,6 +455,7 @@ class RobotInstaller:
         binary_name = {
             "sangam-io": "sangam-io",
             "sangam-discovery": "sangam-discovery",
+            "sangam-health": "sangam-health",
         }.get(component)
         result = {}
         if binary_name:
@@ -440,6 +481,10 @@ class RobotInstaller:
         elif component == "sangam-discovery":
             result["sangam-discovery.init"] = _repository_template(
                 "sangam-discovery.init"
+            )
+        elif component == "sangam-health":
+            result["sangam-health.init"] = _repository_template(
+                "sangam-health.init"
             )
         return result
 

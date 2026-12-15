@@ -117,6 +117,7 @@ class RobotInstallTab(BaseTab):
         for component, title in (
             ("sangam-discovery", "Sangam discovery"),
             ("sangam-io", "SangamIO"),
+            ("sangam-health", "Sangam Health"),
         ):
             row_index = component_rows.rowCount()
             component_rows.addWidget(QLabel(title), row_index, 0)

@@ -52,7 +52,7 @@ def build(robot_bundle_dir: Path | None = None):
                 raise FileNotFoundError(f"Robot bundle directory not found: {input_bundle}")
             destination_bundle = staged_resources / "bundles" / BUNDLE_ID
             destination_bundle.mkdir(parents=True, exist_ok=True)
-            for binary_name in ("sangam-io", "sangam-discovery"):
+            for binary_name in ("sangam-io", "sangam-discovery", "sangam-health"):
                 (destination_bundle / binary_name).unlink(missing_ok=True)
                 source_binary = input_bundle / binary_name
                 if source_binary.is_file():
@@ -99,7 +99,7 @@ if __name__ == "__main__":
         "--robot-bundle-dir",
         type=Path,
         help=(
-            "Directorio opcional con sangam-io y/o sangam-discovery. "
+            "Directorio opcional con sangam-io, sangam-discovery y/o sangam-health. "
             "Si no se indica, usa los builds locales de resources/robot_install."
         ),
     )

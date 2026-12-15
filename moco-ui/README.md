@@ -103,7 +103,7 @@ python -m pip install -r requirements-build.txt
 python build.py
 ~~~
 
-Para probar builds propios, coloca uno o ambos ejecutables ARMv7 musl en
+Para probar builds propios, coloca los ejecutables ARMv7 musl que quieras usar en
 `resources/robot_install/bundles/crl200s-armv7-musl/`; esos archivos locales
 estan ignorados por Git. El empaquetador calcula sus SHA-256 y genera un
 manifiesto dedicado en la carpeta temporal del build. Tambien se puede indicar
@@ -125,9 +125,10 @@ El workflow de [GitHub Actions](../.github/workflows/moco-ui-build.yml) genera p
 ## Publicar una versión
 
 Al publicar un tag `vX.Y.Z`, el workflow de [release](../.github/workflows/release.yml)
-compila y aplica strip a SangamIO y Discovery para ARMv7 musl. Después incluye
-ambos binarios en los paquetes de MOCO-ui y adjunta también cada ejecutable por
-separado. La ejecución crea un borrador de GitHub Release con los checksums;
+compila y aplica strip a SangamIO, Discovery y Health para ARMv7 musl. Después incluye
+los tres binarios en los paquetes de MOCO-ui y adjunta también cada ejecutable por
+separado. Health supervisa la asociación Wi-Fi y solicita la parada de emergencia
+a SangamIO por un socket Unix local. La ejecución crea un borrador de GitHub Release con los checksums;
 revisa los assets y publícalo desde GitHub.
 
 ## Estructura

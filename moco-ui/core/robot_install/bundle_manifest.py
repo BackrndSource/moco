@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 BUNDLE_ID = "crl200s-armv7-musl"
-BINARY_NAMES = ("sangam-io", "sangam-discovery")
+BINARY_NAMES = ("sangam-io", "sangam-discovery", "sangam-health")
 
 
 class BundleManifestError(RuntimeError):
@@ -58,7 +58,7 @@ def load_manifest(resource_root: Path, *, generate_if_missing: bool) -> dict:
             )
         raise BundleManifestError(
             f"Bundle manifest {path} is missing, and there are no local binaries "
-            "from which to generate it. Add sangam-io and/or sangam-discovery to "
+            "from which to generate it. Add the required Sangam binaries to "
             f"{resource_root / 'bundles' / BUNDLE_ID} and retry."
         )
 

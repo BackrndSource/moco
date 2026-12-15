@@ -34,7 +34,7 @@ jobs:
     if: ${{ !inputs.include_sangam_binaries }}
     uses: ./.github/workflows/sangam-rust-build.yml
     with:
-      component: both
+      component: all
       prefer_latest_artifacts: true
 
   build:
@@ -81,6 +81,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: sangam-discovery-armv7-musl
+          path: moco-ui/release-bundles
+
+      - name: Download Sangam Health binary
+        uses: actions/download-artifact@v8
+        with:
+          name: sangam-health-armv7-musl
           path: moco-ui/release-bundles
 
       - name: Set up Python

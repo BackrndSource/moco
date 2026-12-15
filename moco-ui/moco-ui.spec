@@ -37,6 +37,10 @@ for source, destination in (
         "resources/robot_install/templates",
     ),
     (
+        ROBOT_RESOURCES / "templates" / "sangam-health.init",
+        "resources/robot_install/templates",
+    ),
+    (
         ROBOT_RESOURCES / "templates" / "adb_shell",
         "resources/robot_install/templates",
     ),
@@ -65,6 +69,10 @@ for source, destination in (
     ),
     (
         robot_bundle / "sangam-discovery",
+        "resources/robot_install/bundles/crl200s-armv7-musl",
+    ),
+    (
+        robot_bundle / "sangam-health",
         "resources/robot_install/bundles/crl200s-armv7-musl",
     ),
 ):

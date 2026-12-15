@@ -2,7 +2,7 @@
 # SangamIO service
 
 START=97
-STOP=10
+STOP=12
 
 USE_PROCD=1
 PROG=/usr/sbin/sangamio

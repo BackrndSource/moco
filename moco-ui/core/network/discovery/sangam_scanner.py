@@ -4,6 +4,7 @@ import json
 import logging
 import socket
 import time
+from collections.abc import Sequence
 
 from PyQt5.QtCore import QThread, pyqtSignal
 
@@ -23,13 +24,14 @@ class SangamDiscoveryWorker(QThread):
 
     def __init__(
         self,
-        broadcast: str,
+        broadcast: str | Sequence[str],
         port: int | None = None,
         timeout: float | None = None,
         parent=None,
     ):
         super().__init__(parent)
-        self.broadcast = broadcast
+        addresses = [broadcast] if isinstance(broadcast, str) else broadcast
+        self.broadcasts = tuple(dict.fromkeys(addresses))
         self.port = (
             port if port is not None else DEFAULT_SETTINGS.sangam_discovery_port
         )
@@ -46,15 +48,28 @@ class SangamDiscoveryWorker(QThread):
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 sock.bind(("", 0))
-                logger.debug(
-                    "Sending Sangam discovery to %s:%d (timeout %.2fs)",
-                    self.broadcast,
-                    self.port,
-                    self.timeout,
-                )
-                sock.sendto(
-                    SANGAM_DISCOVERY_REQUEST, (self.broadcast, self.port)
-                )
+                send_errors = []
+                for broadcast in self.broadcasts:
+                    try:
+                        sock.sendto(SANGAM_DISCOVERY_REQUEST, (broadcast, self.port))
+                        logger.debug(
+                            "Sent Sangam discovery to %s:%d (timeout %.2fs)",
+                            broadcast,
+                            self.port,
+                            self.timeout,
+                        )
+                    except OSError as error:
+                        send_errors.append(error)
+                        logger.warning(
+                            "Could not send Sangam discovery to %s:%d: %s",
+                            broadcast,
+                            self.port,
+                            error,
+                        )
+                if not self.broadcasts or len(send_errors) == len(self.broadcasts):
+                    if send_errors:
+                        raise send_errors[0]
+                    raise OSError("No broadcast addresses are available")
 
                 while not self.isInterruptionRequested():
                     remaining = deadline - time.monotonic()
