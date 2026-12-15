@@ -54,12 +54,50 @@
 //! - **Graceful shutdown**: Handles both global and per-connection flags
 
 use crate::core::driver::DeviceDriver;
-use crate::core::types::Command;
+use crate::core::types::{Command, ComponentAction, SensorValue};
 use crate::error::{Error, Result};
 use crate::streaming::wire::{Serializer, read_framed_command};
 use std::net::TcpStream;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Enable short TCP keepalive probes so a silent Wi-Fi loss eventually closes
+/// the stale connection and releases the single-client registration slot.
+fn enable_tcp_keepalive(stream: &TcpStream) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    let descriptor = stream.as_raw_fd();
+    let enabled: libc::c_int = 1;
+    // Use the Linux minimums practical for this safety-sensitive connection:
+    // probe after 1s idle and declare it dead after the first missed probe.
+    let idle_seconds: libc::c_int = 1;
+    let interval_seconds: libc::c_int = 1;
+    let probe_count: libc::c_int = 1;
+
+    let options = [
+        (libc::SOL_SOCKET, libc::SO_KEEPALIVE, &enabled),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, &idle_seconds),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, &interval_seconds),
+        (libc::IPPROTO_TCP, libc::TCP_KEEPCNT, &probe_count),
+    ];
+    for (level, option, value) in options {
+        let result = unsafe {
+            libc::setsockopt(
+                descriptor,
+                level,
+                option,
+                (value as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if result != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
 
 /// TCP receiver that handles commands from connected client
 pub struct TcpReceiver {
@@ -98,8 +136,12 @@ impl TcpReceiver {
     pub fn run(&mut self, mut stream: TcpStream) -> Result<()> {
         log::info!("TCP receiver started for client: {:?}", stream.peer_addr());
 
+        if let Err(error) = enable_tcp_keepalive(&stream) {
+            log::warn!("Failed to enable TCP keepalive: {error}");
+        }
+
         // Set read timeout so we can check shutdown flag
-        if let Err(e) = stream.set_read_timeout(Some(std::time::Duration::from_millis(500))) {
+        if let Err(e) = stream.set_read_timeout(Some(Duration::from_millis(500))) {
             log::warn!("Failed to set read timeout: {}", e);
         }
 
@@ -124,12 +166,24 @@ impl TcpReceiver {
                     }
                 }
                 Ok(None) => {
-                    // Timeout or non-command message, continue loop
+                    // Idle reads are normal. A keepalive timeout is reported
+                    // through SO_ERROR, which read_framed_command treats as an
+                    // ordinary timeout unless checked here.
+                    match stream.take_error() {
+                        Ok(Some(error)) => {
+                            log::warn!("TCP client connection failed: {error}");
+                            self.send_emergency_stop();
+                            return Err(Error::Io(error));
+                        }
+                        Ok(None) => {}
+                        Err(error) => log::warn!("Failed to inspect TCP socket error: {error}"),
+                    }
                 }
                 Err(e) => {
                     // Signal connection is dead and shutdown socket
                     self.conn_alive.store(false, Ordering::Relaxed);
                     let _ = stream.shutdown(std::net::Shutdown::Both);
+                    self.send_emergency_stop();
 
                     // Check if it's a connection closed error
                     if let Error::Io(ref io_err) = e
@@ -169,5 +223,35 @@ impl TcpReceiver {
             log::warn!("Command execution failed: {:?}", result);
         }
         result
+    }
+
+    fn send_emergency_stop(&self) {
+        let Ok(mut driver) = self.driver.lock() else {
+            log::error!("Could not lock driver to stop after TCP disconnect");
+            return;
+        };
+
+        let mut zero_velocity = HashMap::new();
+        zero_velocity.insert("linear".to_string(), SensorValue::F32(0.0));
+        zero_velocity.insert("angular".to_string(), SensorValue::F32(0.0));
+        let stop_command = Command::ComponentControl {
+            id: "drive".to_string(),
+            action: ComponentAction::Configure {
+                config: zero_velocity,
+            },
+        };
+        if let Err(error) = driver.send_command(stop_command) {
+            log::error!("Failed to send zero velocity after TCP disconnect: {error}");
+        }
+
+        let emergency_command = Command::ComponentControl {
+            id: "drive".to_string(),
+            action: ComponentAction::Reset { config: None },
+        };
+        if let Err(error) = driver.send_command(emergency_command) {
+            log::error!("Failed to send emergency stop after TCP disconnect: {error}");
+        } else {
+            log::warn!("Emergency stop sent after TCP client disconnect");
+        }
     }
 }

@@ -234,7 +234,7 @@ fn main() -> Result<()> {
                 let registry_clone = Arc::clone(&udp_client_registry);
 
                 // Spawn receiver thread (commands only - no publisher needed)
-                let _recv_handle = thread::Builder::new()
+                let receiver_spawn = thread::Builder::new()
                     .name("tcp-receiver".to_string())
                     .spawn(move || {
                         // Create a simple alive flag for this connection
@@ -255,6 +255,12 @@ fn main() -> Result<()> {
                             *guard = None;
                         }
                     });
+                if let Err(error) = receiver_spawn {
+                    log::error!("Failed to start TCP receiver for {addr}: {error}");
+                    if let Ok(mut guard) = udp_client_registry.lock() {
+                        *guard = None;
+                    }
+                }
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 // No connection pending, sleep briefly (10ms for responsive connection acceptance)
