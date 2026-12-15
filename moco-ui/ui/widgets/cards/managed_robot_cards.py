@@ -84,6 +84,7 @@ class ManagedRobotCard(QFrame):
         self.name_input.setProperty("visualRole", "managedRobotName")
         self.name_input.setToolTip("Nombre visible del robot; se guarda al confirmar.")
         self.name_input.editingFinished.connect(self._save_robot_name)
+        self.name_input.returnPressed.connect(self.name_input.clearFocus)
         identity.addWidget(self.name_input)
         self.ip_label = QLabel(robot.ip)
         self.ip_label.setProperty("visualRole", "managedRobotIp")
