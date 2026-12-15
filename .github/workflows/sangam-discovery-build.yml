@@ -2,6 +2,8 @@ name: Build Sangam Discovery
 
 on:
   push:
+    branches:
+      - "**"
     paths:
       - "sangam-discovery/**"
       - ".github/workflows/sangam-discovery-build.yml"

@@ -2,6 +2,8 @@ name: Build Moco UI bundles
 
 on:
   push:
+    branches:
+      - "**"
     paths:
       - "moco-ui/**"
       - ".github/workflows/moco-ui-build.yml"

@@ -2,6 +2,8 @@ name: Build Sangam IO
 
 on:
   push:
+    branches:
+      - "**"
     paths:
       - "sangam-io/**"
       - ".github/workflows/sangam-io-build.yml"
