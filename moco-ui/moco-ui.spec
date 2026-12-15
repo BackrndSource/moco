@@ -86,13 +86,6 @@ hiddenimports.extend(collect_submodules("sdl2"))
 hiddenimports.append("sdl2dll")
 binaries.extend(collect_dynamic_libs("sdl2dll"))
 
-# Collect only the OpenGL rendering modules used by the 3D view. Collecting all
-# of PyOpenGL also probes unrelated GLES and Tk integrations during the build.
-hiddenimports.extend(collect_submodules("pyqtgraph.opengl"))
-hiddenimports.extend(collect_submodules("OpenGL.GL"))
-hiddenimports.extend(collect_submodules("OpenGL.raw.GL"))
-hiddenimports.extend(collect_submodules("OpenGL.platform"))
-
 analysis = Analysis(
     [str(ROOT / "app.py")],
     pathex=[str(ROOT)],

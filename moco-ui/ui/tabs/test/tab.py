@@ -1,17 +1,10 @@
-"""
-Test window.
-
-Full-screen 3D wireframe robot visualization with real-time sensor data.
-Connects to SangamIO for telemetry and controls.
-"""
+"""Robot test controls and live telemetry."""
 
 import ipaddress
 
 from PyQt5.QtCore import Qt, pyqtSlot, pyqtSignal
 from PyQt5.QtWidgets import (
-    QGroupBox,
     QMessageBox,
-    QVBoxLayout,
     QHBoxLayout,
 )
 import logging
@@ -25,7 +18,6 @@ from core.controllers.models import (
     KeyboardController,
     JoystickController,
 )
-from ui.widgets.robot_view.robot_3d_view import Robot3DView
 from ui.widgets.controls.control_panel import ControlPanel
 from ui.tabs.base import BaseTab
 from .connection_panel import ConnectionPanel
@@ -76,9 +68,11 @@ class TestTab(BaseTab):
         self.side_brush_enabled = False
         self.main_brush_enabled = False
         self.vacuum_enabled = False
+        self._first_show = True
 
         # Initialize UI
         main_layout = self.content_layout
+        main_layout.setAlignment(Qt.AlignTop)
 
         self.connection_panel = ConnectionPanel(self.port, self)
         self.robot_selector = self.connection_panel.robot_selector
@@ -114,7 +108,7 @@ class TestTab(BaseTab):
             else ()
         )
 
-        # Content area: robot view (left) + control panel (right)
+        # Use the full available width for test controls.
         control_content_layout = QHBoxLayout()
         configure_layout(
             control_content_layout,
@@ -122,17 +116,13 @@ class TestTab(BaseTab):
             spacing=SPACE_MD,
         )
 
-        # 3D robot view
-        self.robot_3d_view = Robot3DView()
-        control_content_layout.addWidget(self.robot_3d_view, 1)
-
-        # Control panel (right side, fixed width) - dark theme
         self.control_panel = ControlPanel(
             command_stop_repeat_interval_ms=(
                 settings_manager.get("command_stop_repeat_interval_ms")
                 if settings_manager is not None else DEFAULT_SETTINGS.command_stop_repeat_interval_ms
             )
         )
+        self.control_panel.set_battery(None, None, None)
         self._test_motion_logic = self.control_panel.motion_control.logic
         if settings_manager is not None:
             self._test_motion_logic.set_velocity_limits(
@@ -147,11 +137,7 @@ class TestTab(BaseTab):
         self._set_motion_output_handlers(True)
         self._sync_mouse_joystick_mode()
         control_content_layout.addWidget(self.control_panel)
-
-        view_group = QGroupBox("Visualización y control")
-        view_layout = QVBoxLayout(view_group)
-        view_layout.addLayout(control_content_layout)
-        main_layout.addWidget(view_group, 1)
+        main_layout.addLayout(control_content_layout)
 
         # Status bar
         self.connection_status_label = self.status_label
@@ -410,9 +396,11 @@ class TestTab(BaseTab):
         self.show_status(state.message, 3000)
 
     def _update_sensor_view(self, data: dict):
-
-        # Update 3D robot view with new sensor values
-        self.robot_3d_view.update_sensors(data)
+        self.control_panel.set_battery(
+            data.get("battery_level"),
+            data.get("battery_voltage"),
+            data.get("is_charging"),
+        )
 
         # Update status bar with timestamp
         timestamp = data.get("_timestamp_us", 0)
@@ -654,7 +642,6 @@ class TestTab(BaseTab):
     def _set_lidar_enabled(self, enabled: bool):
         self.lidar_enabled = enabled
         self.control_panel.set_lidar_enabled(enabled)
-        self.robot_3d_view.set_lidar_enabled(enabled)
         self._send_component_state("lidar", enabled)
         self.show_status(f"Lidar {'ENABLED' if enabled else 'DISABLED'}", 2000)
 
@@ -671,7 +658,6 @@ class TestTab(BaseTab):
         enabled = speed > 0
         setattr(self, attribute, enabled)
         self.control_panel.set_actuator_state(actuator, enabled, speed)
-        self.robot_3d_view.update_actuator(actuator, speed)
         self._send_actuator_state(component_id, speed)
         self.show_status(f"{component_id}: {speed}%", 2000)
 
@@ -769,10 +755,7 @@ class TestTab(BaseTab):
         self.control_panel.set_actuator_state("vacuum", False, 0)
         self.control_panel.set_actuator_state("main_brush", False, 0)
         self.control_panel.set_actuator_state("side_brush", False, 0)
-        self.robot_3d_view.set_lidar_enabled(False)
-        self.robot_3d_view.update_actuator("vacuum", 0)
-        self.robot_3d_view.update_actuator("brush", 0)
-        self.robot_3d_view.update_actuator("side_brush", 0)
+        self.control_panel.set_battery(None, None, None)
 
     def closeEvent(self, event):
         """Handle window close event."""

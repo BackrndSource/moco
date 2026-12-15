@@ -10,14 +10,5 @@ pysdl2-dll==2.32.10
 adb-shell[usb]>=0.4.4,<0.5
 libusb-package>=1.0,<2.0
 
-# High-performance plotting for real-time data
-pyqtgraph>=0.13.0
-
-# OpenGL for 3D visualization
-PyOpenGL>=3.1.6
-
-# Numerical computations
-numpy==1.26.4
-
 # Local interface addresses and subnet masks for LAN discovery
 psutil>=5.9.0

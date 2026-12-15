@@ -87,14 +87,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           architecture: ${{ matrix.architecture }}
 
-      - name: Install macOS build dependencies
-        if: startsWith(matrix.artifact, 'macos-')
-        # NumPy 2.5 wheels link against the macOS 14 Accelerate API. Keep the
-        # macOS bundles compatible with older systems by using the 1.26 wheel.
-        run: python -m pip install -r requirements-build.txt "numpy==1.26.4"
-
-      - name: Install other build dependencies
-        if: ${{ !startsWith(matrix.artifact, 'macos-') }}
+      - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
 
       - name: Build portable bundle with Sangam binaries

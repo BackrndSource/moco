@@ -148,7 +148,7 @@ moco-ui/
 ├── proto/                 # Mensajes Protocol Buffers
 └── ui/
     ├── tabs/              # Robots, descubrimiento, instalación, ajustes y Test
-    ├── widgets/           # Tarjetas, controles y vista 3D
+    ├── widgets/           # Tarjetas y controles
     └── theme/             # Colores, estilos y métricas visuales
 ~~~
 
@@ -160,4 +160,3 @@ El envío de comandos TCP y la recepción y el procesamiento de telemetría UDP 
 - Si aparece pero no conecta, comprueba que sangam-io se está ejecutando y que el puerto configurado coincide en ambos equipos.
 - Si hay conexión TCP pero el estado indica **Sin telemetría**, permite también el tráfico UDP entrante en ese puerto.
 - Si el joystick no aparece, comprueba que el sistema operativo lo reconoce y vuelve a abrir **Controladores**.
-- Si falla la vista 3D, revisa la compatibilidad de OpenGL del controlador gráfico.

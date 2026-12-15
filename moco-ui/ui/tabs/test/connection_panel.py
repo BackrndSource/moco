@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QSpinBox,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +21,7 @@ class ConnectionPanel(QWidget):
 
     def __init__(self, port: int, parent=None):
         super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         row = QHBoxLayout(self)
         configure_layout(row, margins=ZERO_MARGINS, spacing=SPACE_MD)
 

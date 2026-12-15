@@ -12,21 +12,19 @@ Provides grouped controls for:
 
 from PyQt5.QtWidgets import (
     QWidget,
+    QHBoxLayout,
     QVBoxLayout,
-    QScrollArea,
     QGroupBox,
+    QSizePolicy,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import pyqtSignal
 
 from .compact_actuator import CompactActuatorRow
 from .motion_control import MotionControlWidget
 from core.robots.motion_logic import MotionControlLogic
 from .actuator_controls import LidarControl, LEDControl, PowerControl
+from ui.widgets.common.battery_indicator import BatteryIndicator
 from ui.theme.metrics import (
-    CONTROL_PANEL_CONTENT_MARGINS,
-    CONTROL_PANEL_CONTENT_WIDTH,
-    CONTROL_PANEL_WIDTH,
-    SPACE_NONE,
     SPACE_SM,
     ZERO_MARGINS,
 )
@@ -48,31 +46,20 @@ class ControlPanel(QWidget):
         motion_logic: MotionControlLogic | None = None,
     ):
         super().__init__(parent)
-        self.setFixedWidth(CONTROL_PANEL_WIDTH)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         self.command_stop_repeat_interval_ms = command_stop_repeat_interval_ms
         self.motion_logic = motion_logic
         self._setup_ui()
 
     def _setup_ui(self):
-        main_layout = QVBoxLayout(self)
-        configure_layout(main_layout, margins=ZERO_MARGINS, spacing=SPACE_NONE)
-
-        # Scroll area
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-
-        content = QWidget()
-        content.setFixedWidth(CONTROL_PANEL_CONTENT_WIDTH)
-        layout = QVBoxLayout(content)
+        layout = QHBoxLayout(self)
         configure_layout(
             layout,
-            margins=CONTROL_PANEL_CONTENT_MARGINS,
+            margins=ZERO_MARGINS,
             spacing=SPACE_SM,
         )
 
-        # === Motion Control (TOP) ===
+        # === Motion Control ===
         self.motion_group = QGroupBox("Control de movimiento")
         motion_layout = QVBoxLayout(self.motion_group)
         self.motion_control = MotionControlWidget(
@@ -88,7 +75,7 @@ class ControlPanel(QWidget):
         self.motion_control.motor_state_changed.connect(self.motor_state_changed.emit)
         self.motion_control.velocity_command.connect(self.velocity_command.emit)
         motion_layout.addWidget(self.motion_control)
-        layout.addWidget(self.motion_group)
+        layout.addWidget(self.motion_group, 1)
 
         # === Cleaning Systems ===
         self.cleaning_group = QGroupBox("Sistemas de limpieza")
@@ -96,23 +83,18 @@ class ControlPanel(QWidget):
         self.actuator_row = CompactActuatorRow()
         self.actuator_row.command_changed.connect(self._on_actuator_command)
         cleaning_layout.addWidget(self.actuator_row)
-        layout.addWidget(self.cleaning_group)
+        layout.addWidget(self.cleaning_group, 1)
 
-        # === Sensors ===
-        self.sensors_group = QGroupBox("Sensores")
+        # === Sensors and System ===
+        self.sensors_group = QGroupBox("Sensores y sistema")
         sensors_layout = QVBoxLayout(self.sensors_group)
         self.lidar_control = LidarControl()
         self.lidar_control.lidar_toggled.connect(self._on_lidar_toggled)
         sensors_layout.addWidget(self.lidar_control)
-        layout.addWidget(self.sensors_group)
-
-        # === System ===
-        self.system_group = QGroupBox("Sistema")
-        system_layout = QVBoxLayout(self.system_group)
         self.led_ctrl = LEDControl()
         self.led_ctrl.command_changed.connect(self._on_led_command)
-        system_layout.addWidget(self.led_ctrl)
-        layout.addWidget(self.system_group)
+        sensors_layout.addWidget(self.led_ctrl)
+        layout.addWidget(self.sensors_group, 1)
 
         # === Power Management ===
         self.power_group = QGroupBox("Energía")
@@ -120,11 +102,9 @@ class ControlPanel(QWidget):
         self.power_control = PowerControl()
         self.power_control.command_requested.connect(self._forward_command)
         power_layout.addWidget(self.power_control)
-        layout.addWidget(self.power_group)
-
-        layout.addStretch()
-        scroll.setWidget(content)
-        main_layout.addWidget(scroll)
+        self.battery_indicator = BatteryIndicator(compact=False)
+        power_layout.addWidget(self.battery_indicator)
+        layout.addWidget(self.power_group, 1)
 
     def _on_actuator_command(self, actuator_id: str, speed: int):
         component_id = "main_brush" if actuator_id == "brush" else actuator_id
@@ -168,3 +148,11 @@ class ControlPanel(QWidget):
 
     def set_actuator_state(self, actuator_id: str, enabled: bool, speed: int = 100):
         self.actuator_row.set_actuator_state(actuator_id, enabled, speed)
+
+    def set_battery(
+        self,
+        level: int | None,
+        voltage: float | None,
+        charging: bool | None,
+    ):
+        self.battery_indicator.set_battery(level, voltage, charging)
