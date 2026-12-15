@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       component:
-        description: Sangam component to build (sangam-io, sangam-discovery, or both)
+        description: Sangam component to build (sangam-io, sangam-discovery, sangam-health, or all)
         required: true
         type: string
       prefer_latest_artifacts:
@@ -30,7 +30,7 @@ jobs:
           COMPONENT: ${{ inputs.component }}
         run: |
           case "$COMPONENT" in
-            sangam-io|sangam-discovery|both) ;;
+            sangam-io|sangam-discovery|sangam-health|all) ;;
             *) echo "Unsupported Sangam component: $COMPONENT" >&2; exit 1 ;;
           esac
 
@@ -43,8 +43,8 @@ jobs:
         shell: bash
         run: |
           artifacts="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100")"
-          for component in sangam-io sangam-discovery; do
-            if [[ "$COMPONENT" != "both" && "$COMPONENT" != "$component" ]]; then
+          for component in sangam-io sangam-discovery sangam-health; do
+            if [[ "$COMPONENT" != "all" && "$COMPONENT" != "$component" ]]; then
               continue
             fi
             artifact="$(jq -r --arg name "$component-armv7-musl" --arg branch "$GITHUB_REF_NAME" '
@@ -59,29 +59,29 @@ jobs:
           done
 
       - name: Set up Rust
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: armv7-unknown-linux-musleabihf
 
       - name: Set up Python
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
       - name: Install protobuf compiler
-        if: ${{ (inputs.component == 'sangam-io' || inputs.component == 'both') && steps.cache.outputs.sangam_io_id == '' }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes protobuf-compiler
 
       - name: Install Zig
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         run: python -m pip install ziglang==0.14.1
 
       - name: Add Zig command to PATH
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/zig-bin"
@@ -90,11 +90,11 @@ jobs:
           echo "$RUNNER_TEMP/zig-bin" >> "$GITHUB_PATH"
 
       - name: Install cargo-zigbuild
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         run: cargo install cargo-zigbuild --locked
 
       - name: Download cached SangamIO
-        if: ${{ inputs.prefer_latest_artifacts && steps.cache.outputs.sangam_io_id != '' && (inputs.component == 'sangam-io' || inputs.component == 'both') }}
+        if: ${{ inputs.prefer_latest_artifacts && steps.cache.outputs.sangam_io_id != '' && (inputs.component == 'sangam-io' || inputs.component == 'all') }}
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.cache.outputs.sangam_io_id }}
@@ -104,7 +104,7 @@ jobs:
           path: sangam-io/target/armv7-unknown-linux-musleabihf/release
 
       - name: Download cached Sangam Discovery
-        if: ${{ inputs.prefer_latest_artifacts && steps.cache.outputs.sangam_discovery_id != '' && (inputs.component == 'sangam-discovery' || inputs.component == 'both') }}
+        if: ${{ inputs.prefer_latest_artifacts && steps.cache.outputs.sangam_discovery_id != '' && (inputs.component == 'sangam-discovery' || inputs.component == 'all') }}
         uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ steps.cache.outputs.sangam_discovery_id }}
@@ -113,22 +113,37 @@ jobs:
           repository: ${{ github.repository }}
           path: sangam-discovery/target/armv7-unknown-linux-musleabihf/release
 
+      - name: Download cached Sangam Health
+        if: ${{ inputs.prefer_latest_artifacts && steps.cache.outputs.sangam_health_id != '' && (inputs.component == 'sangam-health' || inputs.component == 'all') }}
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ steps.cache.outputs.sangam_health_id }}
+          run-id: ${{ steps.cache.outputs.sangam_health_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: sangam-health/target/armv7-unknown-linux-musleabihf/release
+
       - name: Build SangamIO
-        if: ${{ (inputs.component == 'sangam-io' || inputs.component == 'both') && steps.cache.outputs.sangam_io_id == '' }}
+        if: ${{ (inputs.component == 'sangam-io' || inputs.component == 'all') && steps.cache.outputs.sangam_io_id == '' }}
         working-directory: sangam-io
         run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf --bin sangam-io
 
       - name: Build Sangam Discovery
-        if: ${{ (inputs.component == 'sangam-discovery' || inputs.component == 'both') && steps.cache.outputs.sangam_discovery_id == '' }}
+        if: ${{ (inputs.component == 'sangam-discovery' || inputs.component == 'all') && steps.cache.outputs.sangam_discovery_id == '' }}
         working-directory: sangam-discovery
         run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf
 
+      - name: Build Sangam Health
+        if: ${{ (inputs.component == 'sangam-health' || inputs.component == 'all') && steps.cache.outputs.sangam_health_id == '' }}
+        working-directory: sangam-health
+        run: cargo zigbuild --release --target armv7-unknown-linux-musleabihf
+
       - name: Install LLVM strip tools
-        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'both' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '')) }}
+        if: ${{ (inputs.component == 'sangam-io' && steps.cache.outputs.sangam_io_id == '') || (inputs.component == 'sangam-discovery' && steps.cache.outputs.sangam_discovery_id == '') || (inputs.component == 'sangam-health' && steps.cache.outputs.sangam_health_id == '') || (inputs.component == 'all' && (steps.cache.outputs.sangam_io_id == '' || steps.cache.outputs.sangam_discovery_id == '' || steps.cache.outputs.sangam_health_id == '')) }}
         run: rustup component add llvm-tools-preview
 
       - name: Strip SangamIO
-        if: ${{ (inputs.component == 'sangam-io' || inputs.component == 'both') && steps.cache.outputs.sangam_io_id == '' }}
+        if: ${{ (inputs.component == 'sangam-io' || inputs.component == 'all') && steps.cache.outputs.sangam_io_id == '' }}
         shell: bash
         run: |
           objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
@@ -136,15 +151,23 @@ jobs:
           "$objcopy" --strip-all sangam-io/target/armv7-unknown-linux-musleabihf/release/sangam-io
 
       - name: Strip Sangam Discovery
-        if: ${{ (inputs.component == 'sangam-discovery' || inputs.component == 'both') && steps.cache.outputs.sangam_discovery_id == '' }}
+        if: ${{ (inputs.component == 'sangam-discovery' || inputs.component == 'all') && steps.cache.outputs.sangam_discovery_id == '' }}
         shell: bash
         run: |
           objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
           test -n "$objcopy"
           "$objcopy" --strip-all sangam-discovery/target/armv7-unknown-linux-musleabihf/release/sangam-discovery
 
+      - name: Strip Sangam Health
+        if: ${{ (inputs.component == 'sangam-health' || inputs.component == 'all') && steps.cache.outputs.sangam_health_id == '' }}
+        shell: bash
+        run: |
+          objcopy="$(find "$(rustc --print sysroot)/lib/rustlib" -type f -name llvm-objcopy | head -n 1)"
+          test -n "$objcopy"
+          "$objcopy" --strip-all sangam-health/target/armv7-unknown-linux-musleabihf/release/sangam-health
+
       - name: Upload SangamIO binary
-        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'both' }}
+        if: ${{ inputs.component == 'sangam-io' || inputs.component == 'all' }}
         uses: actions/upload-artifact@v6
         with:
           name: sangam-io-armv7-musl
@@ -152,9 +175,17 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Sangam Discovery binary
-        if: ${{ inputs.component == 'sangam-discovery' || inputs.component == 'both' }}
+        if: ${{ inputs.component == 'sangam-discovery' || inputs.component == 'all' }}
         uses: actions/upload-artifact@v6
         with:
           name: sangam-discovery-armv7-musl
           path: sangam-discovery/target/armv7-unknown-linux-musleabihf/release/sangam-discovery
+          if-no-files-found: error
+
+      - name: Upload Sangam Health binary
+        if: ${{ inputs.component == 'sangam-health' || inputs.component == 'all' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: sangam-health-armv7-musl
+          path: sangam-health/target/armv7-unknown-linux-musleabihf/release/sangam-health
           if-no-files-found: error

@@ -1,0 +1,20 @@
+[package]
+name = "sangam-health"
+version = "0.1.0"
+edition = "2024"
+description = "Wi-Fi loss watchdog and emergency-stop client for SangamIO"
+
+[dependencies]
+log = "0.4"
+env_logger = { version = "0.10", default-features = false, features = ["humantime"] }
+prost = { version = "0.13", default-features = false, features = ["std"] }
+
+[build-dependencies]
+prost-build = "0.13"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

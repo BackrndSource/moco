@@ -14,7 +14,7 @@ jobs:
     name: Build Sangam ARMv7 musl binaries
     uses: ./.github/workflows/sangam-rust-build.yml
     with:
-      component: both
+      component: all
       prefer_latest_artifacts: false
 
   build-moco-ui:

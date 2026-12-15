@@ -1,0 +1,34 @@
+name: Build Sangam Health
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "sangam-health/**"
+      - "sangam-io/proto/sangamio.proto"
+      - ".github/workflows/sangam-health-build.yml"
+      - ".github/workflows/sangam-rust-build.yml"
+      - "!sangam-health/README.md"
+      - "!sangam-health/docs/**"
+      - "!docs/**"
+  pull_request:
+    paths:
+      - "sangam-health/**"
+      - "sangam-io/proto/sangamio.proto"
+      - ".github/workflows/sangam-health-build.yml"
+      - ".github/workflows/sangam-rust-build.yml"
+      - "!sangam-health/README.md"
+      - "!sangam-health/docs/**"
+      - "!docs/**"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/sangam-rust-build.yml
+    with:
+      component: sangam-health

@@ -62,4 +62,5 @@ output/
 # Locally supplied Sangam bundles and their generated checksum manifest
 /moco-ui/resources/robot_install/bundles/crl200s-armv7-musl/sangam-io
 /moco-ui/resources/robot_install/bundles/crl200s-armv7-musl/sangam-discovery
+/moco-ui/resources/robot_install/bundles/crl200s-armv7-musl/sangam-health
 /moco-ui/resources/robot_install/manifests/bundles/crl200s-armv7-musl.json
