@@ -1,9 +1,8 @@
 //! Local Unix-stream command gateway using the same wire format as TCP.
 
-use crate::core::driver::DeviceDriver;
-use crate::core::types::Command;
-use crate::error::{Error, Result};
-use crate::streaming::wire::{create_serializer, read_framed_command};
+use sangam_io::core::driver::DeviceDriver;
+use sangam_io::error::{Error, Result};
+use sangam_io::streaming::wire::{create_serializer, read_framed_command};
 use std::fs;
 use std::net::Shutdown;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};

@@ -7,7 +7,7 @@ description = "Wi-Fi loss watchdog and emergency-stop client for SangamIO"
 [dependencies]
 log = "0.4"
 env_logger = { version = "0.10", default-features = false, features = ["humantime"] }
-prost = { version = "0.13", default-features = false, features = ["std"] }
+prost = { version = "0.13", default-features = false, features = ["std", "derive"] }
 
 [build-dependencies]
 prost-build = "0.13"
